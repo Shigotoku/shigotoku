@@ -1,9 +1,12 @@
 ---
 const base = import.meta.env.BASE_URL;
 const stories = [
-  { video: 'runwith-founding.mp4', tag: 'STEP 01', title: '設立する', body: '定款・登記・届出を、7ステップで抜け漏れなく。', big: false },
-  { video: 'runwith-pitch.mp4', tag: 'STEP 02', title: '調達する', body: '補助金も投資家も、数字の根拠まで揃えて勝負する。', big: false },
-  { video: 'runwith-hero-founders.mp4', tag: 'STEP 03', title: '伸ばす', body: 'KPIを追い、チームで進捗を共有。上場まで走り切る。', big: false },
+  { video: 'rw-factory.mp4', tag: '町工場・製造業', title: '技術を、次の世代へ。', body: '事業承継・設備投資に使える補助金を探し、届出と計画づくりを整理。' },
+  { video: 'rw-farm.mp4', tag: '農業・一次産業', title: '畑から、事業へ。', body: '法人化から販路づくり、補助金まで。現場に集中できる時間を増やす。' },
+  { video: 'rw-startup.mp4', tag: 'スタートアップ', title: '調達も、上場も。', body: 'KPI・投資家マッチング・DD対策で、成長の次のステージへ。' },
+  { video: 'rw-senior.mp4', tag: 'セカンドキャリア', title: '退職後の、新しい挑戦。', body: '小さく始める開業を、手続きの不安なく。会社設立ナビは無料。' },
+  { video: 'rw-newgrad.mp4', tag: '新卒・若手の起業', title: '一歩目から、迷わない。', body: '何から始めればいいかを、チェックリストと一緒に一つずつ。' },
+  { video: 'rw-shop.mp4', tag: '店舗・地域ビジネス', title: '地域で、長く愛される。', body: '開業届・口座・税務カレンダーまで、運営の土台をまとめて整える。' },
 ];
 ---
 
@@ -11,14 +14,14 @@ const stories = [
   <div class="pointer-events-none absolute -right-32 top-0 h-96 w-96 rounded-full bg-[#ffa573]/20 blur-[130px]"></div>
   <div class="relative mx-auto max-w-6xl">
     <div class="mb-12 max-w-3xl headline-fit-wrap">
-      <p class="mb-3 text-sm font-black uppercase tracking-[0.25em] text-[#ffa573]">Go all in</p>
-      <h2 class="text-3xl font-black leading-tight text-white sm:text-5xl" data-headline-fit>本気の挑戦に、<span class="hot-grad">本気の道具</span>を。</h2>
-      <p class="mt-4 text-slate-300">設立、調達、成長。起業の山場ごとに、必要なツールと手順を一本の道にしました。</p>
+      <p class="mb-3 text-sm font-black uppercase tracking-[0.25em] text-[#ffa573]">For every challenger</p>
+      <h2 class="text-3xl font-black leading-tight text-white sm:text-5xl" data-headline-fit>あらゆる挑戦を、<span class="hot-grad">バックアップ</span>。</h2>
+      <p class="mt-4 text-slate-300">業種も、年齢も、会社の大きさも関係ない。新しい一歩を踏み出すすべての人が、ランウィズの対象です。</p>
     </div>
 
-    <div class="grid gap-5 md:grid-cols-3">
-      {stories.map((s, i) => (
-        <article class="group relative aspect-[3/4] overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+    <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {stories.map((s) => (
+        <article class="group relative aspect-[4/5] overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
           <video
             class="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
             src={`${base}videos/${s.video}`}
@@ -29,10 +32,10 @@ const stories = [
             data-autoplay
             aria-hidden="true"
           ></video>
-          <div class="absolute inset-0 bg-gradient-to-t from-[#07070b] via-[#07070b]/30 to-transparent"></div>
+          <div class="absolute inset-0 bg-gradient-to-t from-[#07070b] via-[#07070b]/35 to-transparent"></div>
           <div class="absolute inset-x-0 bottom-0 p-6">
             <span class="inline-block rounded bg-[#ffa573] px-2 py-0.5 text-[11px] font-black tracking-widest text-[#2b1408]">{s.tag}</span>
-            <h3 class="mt-3 text-4xl font-black text-white">{s.title}</h3>
+            <h3 class="mt-3 text-2xl font-black text-white sm:text-3xl">{s.title}</h3>
             <p class="mt-2 text-sm leading-relaxed text-slate-200">{s.body}</p>
           </div>
         </article>
