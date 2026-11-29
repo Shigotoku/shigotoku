@@ -12,7 +12,7 @@ const stats = [
 
 <section class="relative isolate flex min-h-[88vh] items-center overflow-hidden bg-[#07070b] px-4 pb-20 pt-20 sm:px-6">
   <div id="hero-reel" class="absolute inset-0 -z-20" data-base={import.meta.env.BASE_URL} aria-hidden="true">
-    <video class="reel-v absolute inset-0 h-full w-full object-cover opacity-100 transition-opacity duration-[1200ms] ease-in-out" muted playsinline preload="auto" poster={`${import.meta.env.BASE_URL}images/hero-poster.jpg`} src={`${import.meta.env.BASE_URL}videos/rw-startup.mp4`} autoplay></video>
+    <video class="reel-v absolute inset-0 h-full w-full object-cover opacity-100 transition-opacity duration-[1200ms] ease-in-out" muted playsinline preload="auto"></video>
     <video class="reel-v absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-[1200ms] ease-in-out" muted playsinline preload="none"></video>
   </div>
   <div class="absolute inset-0 -z-10 bg-gradient-to-r from-[#07070b] via-[#07070b]/80 to-[#07070b]/25"></div>
@@ -60,7 +60,7 @@ const stats = [
     </div>
   </div>
 
-  <p id="reel-caption" class="absolute bottom-4 left-4 rounded-full border border-white/20 bg-black/30 px-3 py-1 text-xs font-bold text-white/90 backdrop-blur sm:left-6">スタートアップの成長</p>
+  <p id="reel-caption" class="absolute bottom-4 left-4 rounded-full border border-white/20 bg-black/30 px-3 py-1 text-xs font-bold text-white/90 backdrop-blur sm:left-6">&nbsp;</p>
   <p class="absolute bottom-3 right-4 text-[10px] text-white/40">※ 映像は AI 生成のイメージです</p>
 </section>
 
@@ -77,6 +77,8 @@ const stats = [
       ['rw-newgrad', '新卒の挑戦'],
       ['rw-shop', '地域のお店の再出発'],
     ];
+    const shuffle = <T,>(a: T[]) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
+    const order = shuffle(clips);
     const vids = Array.from(reel.querySelectorAll<HTMLVideoElement>('.reel-v'));
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const FADE = 1.2; // 秒: 終わる少し前から次の映像を重ねる
@@ -85,10 +87,10 @@ const stats = [
     let busy = false;
 
     const prepare = () => {
-      const nextIdx = (idx + 1) % clips.length;
+      const nextIdx = (idx + 1) % order.length;
       const hidden = vids[1 - cur];
       hidden.preload = 'auto';
-      hidden.src = `${base}videos/${clips[nextIdx][0]}.mp4`;
+      hidden.src = `${base}videos/${order[nextIdx][0]}.mp4`;
       hidden.load();
     };
 
@@ -102,8 +104,8 @@ const stats = [
       incoming.play().then(() => {
         incoming.classList.replace('opacity-0', 'opacity-100');
         outgoing.classList.replace('opacity-100', 'opacity-0');
-        idx = (idx + 1) % clips.length;
-        if (caption) caption.textContent = clips[idx][1];
+        idx = (idx + 1) % order.length;
+        if (caption) caption.textContent = order[idx][1];
         cur = 1 - cur;
         setTimeout(() => { outgoing.pause(); prepare(); busy = false; }, FADE * 1000 + 100);
       }).catch(() => { busy = false; });
@@ -117,10 +119,12 @@ const stats = [
       v.addEventListener('ended', () => { if (v === vids[cur]) swap(); });
     });
 
+    vids[0].src = `videos/.mp4`;
+    if (caption) caption.textContent = order[0][1];
     if (reduced) {
-      vids[0].removeAttribute('autoplay');
-      vids[0].pause();
+      vids[0].load();
     } else {
+      vids[0].play().catch(() => {});
       prepare();
       const io = new IntersectionObserver((es) => {
         es.forEach((e) => {
