@@ -119,7 +119,7 @@ const stats = [
       v.addEventListener('ended', () => { if (v === vids[cur]) swap(); });
     });
 
-    vids[0].src = `videos/.mp4`;
+    vids[0].src = `${base}videos/${order[0][0]}.mp4`;
     if (caption) caption.textContent = order[0][1];
     if (reduced) {
       vids[0].load();
