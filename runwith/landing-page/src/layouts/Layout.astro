@@ -26,18 +26,17 @@ const pricingUrl = sitePath('pricing');
     <link rel="icon" type="image/png" href={assetPath('icon.png')} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&family=Shippori+Mincho:wght@600;700;800&display=swap" rel="stylesheet" />
-    <script is:inline>document.documentElement.classList.add('js');</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <Seo title={title} description={description} />
     <Analytics />
     <title>{title}</title>
   </head>
   <body class="min-h-screen bg-white font-sans antialiased">
-    <header class="sticky top-0 z-50 border-b border-[#c8a96a]/25 bg-white/85 backdrop-blur-xl">
+    <header class="sticky top-0 z-50 border-b border-slate-200/60 bg-white/95 backdrop-blur-xl">
       <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
         <a href={homeUrl} class="flex items-center gap-2.5 transition-opacity hover:opacity-80">
           <img src={assetPath('icon.png')} alt="ランウィズ" class="h-8 w-8 object-contain" />
-          <span class="font-display text-lg font-extrabold tracking-wide text-slate-900">ランウィズ</span>
+          <span class="text-base font-bold tracking-tight text-slate-900">ランウィズ</span>
         </a>
 
         <nav class="hidden items-center gap-6 md:flex">
@@ -218,36 +217,6 @@ const pricingUrl = sitePath('pricing');
 
       enhanceJpWrap();
       document.addEventListener('astro:page-load', () => enhanceJpWrap());
-
-      // スクロール表示（カード類を自動で対象にする）
-      const initReveal = () => {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const auto = document.querySelectorAll('main section .rounded-2xl, main section .rounded-3xl, main section [data-reveal-auto]');
-        const targets = new Set(document.querySelectorAll('[data-reveal]'));
-        auto.forEach((el) => {
-          if (el.closest('.phase-panel, [data-reveal]') || el.closest('[data-no-reveal]')) return;
-          el.setAttribute('data-reveal', '');
-          const siblings = el.parentElement ? Array.from(el.parentElement.children) : [];
-          el.setAttribute('data-reveal-delay', String((siblings.indexOf(el) % 3) + 1));
-          targets.add(el);
-        });
-        if (reduced) {
-          targets.forEach((el) => el.classList.add('is-visible'));
-          return;
-        }
-        const io = new IntersectionObserver((entries) => {
-          entries.forEach((e) => {
-            if (!e.isIntersecting) return;
-            e.target.classList.add('is-visible');
-            io.unobserve(e.target);
-          });
-        }, { rootMargin: '0px 0px -6% 0px', threshold: 0.1 });
-        targets.forEach((el) => {
-          if (el.getBoundingClientRect().top < window.innerHeight * 0.95) el.classList.add('is-visible');
-          else io.observe(el);
-        });
-      };
-      initReveal();
     </script>
   </body>
 </html>
