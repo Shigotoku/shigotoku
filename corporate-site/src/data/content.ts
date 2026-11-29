@@ -10,7 +10,7 @@ export const navItems = [
 ];
 
 export const stats = [
-  { value: '6', label: '展開中のプロダクト', color: 'text-blue-600' },
+  { value: '8', label: '開発・提供中のプロダクト', color: 'text-blue-600' },
   { value: '30+', label: 'ランウィズの搭載ツール', color: 'text-violet-600' },
   { value: '12+', label: '対応補助金・助成金', color: 'text-emerald-600' },
   { value: '¥0', label: 'フリープランで始められる', color: 'text-amber-600' },

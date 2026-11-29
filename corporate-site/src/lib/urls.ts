@@ -9,6 +9,10 @@ export const SHAPEIT_LP = import.meta.env.PUBLIC_SHAPEIT_LP_URL ?? '/shapeit/';
 export const SHAPEIT_APP = import.meta.env.PUBLIC_SHAPEIT_APP_URL ?? 'https://app.shapeit.shigotoku.com';
 export const DECKIT_LP = import.meta.env.PUBLIC_DECKIT_LP_URL ?? '/deckit/';
 export const DECKIT_APP = import.meta.env.PUBLIC_DECKIT_APP_URL ?? 'https://app.deckit.shigotoku.com';
+export const PREDECK_LP = import.meta.env.PUBLIC_PREDECK_LP_URL ?? '/predeck/';
+export const PREDECK_APP = import.meta.env.PUBLIC_PREDECK_APP_URL ?? 'https://app.predeck.shigotoku.com';
+export const WRAPIT_LP = import.meta.env.PUBLIC_WRAPIT_LP_URL ?? '/wrapit/';
+export const WRAPIT_APP = import.meta.env.PUBLIC_WRAPIT_APP_URL ?? 'https://app.wrapit.shigotoku.com';
 export const RAISEIT_LP = import.meta.env.PUBLIC_RAISEIT_LP_URL ?? '/raiseit/';
 export const RAISEIT_APP = import.meta.env.PUBLIC_RAISEIT_APP_URL ?? 'https://app.raiseit.shigotoku.com';
 
@@ -51,4 +55,12 @@ export function deckitLoginUrl() {
 /** レイジットはアプリのトップがログイン画面(招待制) */
 export function raiseitLoginUrl() {
   return `${appRoot(RAISEIT_APP)}/`;
+}
+
+export function predeckLoginUrl() {
+  return `${appRoot(PREDECK_APP)}/login`;
+}
+
+export function wrapitLoginUrl() {
+  return `${appRoot(WRAPIT_APP)}/login`;
 }

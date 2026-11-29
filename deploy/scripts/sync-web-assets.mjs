@@ -45,6 +45,10 @@ const jobs = [
     run: () => copyTree(join(assetsRoot, 'corporate/products'), join(root, 'corporate-site/public/images/products')),
   },
   {
+    label: 'corporate-site videos',
+    run: () => copyTree(join(assetsRoot, 'corporate/videos'), join(root, 'corporate-site/public/videos')),
+  },
+  {
     label: 'corporate-site clipit-icon (legacy root path)',
     run: () =>
       copyFile(

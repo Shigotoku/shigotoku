@@ -1,5 +1,5 @@
 ---
-import { RUNWITH_LP, BUZZIT_LP, CLIPIT_LP, SHAPEIT_LP, DECKIT_LP, RAISEIT_LP, runwithPath, runwithLoginUrl } from '../lib/urls';
+import { RUNWITH_LP, BUZZIT_LP, CLIPIT_LP, SHAPEIT_LP, DECKIT_LP, RAISEIT_LP, PREDECK_LP, WRAPIT_LP, runwithPath, runwithLoginUrl } from '../lib/urls';
 import { brandLogo } from '../lib/assets';
 
 const currentYear = new Date().getFullYear();
@@ -33,6 +33,8 @@ const currentYear = new Date().getFullYear();
           <li><a href={CLIPIT_LP} class="text-sm text-gray-400 hover:text-white transition-colors">クリッピット (ClipIt)</a></li>
           <li><a href={SHAPEIT_LP} class="text-sm text-gray-400 hover:text-white transition-colors">シェイプイット (ShapeIt)</a></li>
           <li><a href={DECKIT_LP} class="text-sm text-gray-400 hover:text-white transition-colors">デキット (DeckIt)</a></li>
+          <li><a href={PREDECK_LP} class="text-sm text-gray-400 hover:text-white transition-colors">プレデキ (PreDeck)</a></li>
+          <li><a href={WRAPIT_LP} class="text-sm text-gray-400 hover:text-white transition-colors">ラップイット (WrapIt)</a></li>
           <li><a href={RAISEIT_LP} class="text-sm text-gray-400 hover:text-white transition-colors">レイジット (RaiseIt)</a></li>
           <li><a href={runwithLoginUrl()} class="text-sm text-gray-400 hover:text-white transition-colors">ランウィズ ログイン</a></li>
           <li><a href={runwithPath('/pricing')} class="text-sm text-gray-400 hover:text-white transition-colors">ランウィズ 料金</a></li>

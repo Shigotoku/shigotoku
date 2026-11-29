@@ -1,8 +1,8 @@
 ---
 const domains = [
   { label: '創業・資金調達', products: 'ランウィズ', color: 'bg-blue-50 text-blue-700 border-blue-100' },
-  { label: '集客・販促', products: 'バジット / レイジット', color: 'bg-indigo-50 text-indigo-700 border-indigo-100' },
-  { label: '資料・マニュアル', products: 'デキット / クリッピット', color: 'bg-cyan-50 text-cyan-800 border-cyan-100' },
+  { label: '集客・発信', products: 'バジット / レイジット / ラップイット', color: 'bg-indigo-50 text-indigo-700 border-indigo-100' },
+  { label: '資料・発表・マニュアル', products: 'デキット / プレデキ / クリッピット', color: 'bg-cyan-50 text-cyan-800 border-cyan-100' },
   { label: 'サービス改善', products: 'シェイプイット', color: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
 ];
 
@@ -38,8 +38,8 @@ const principles = [
     </div>
 
     <ul class="mx-auto grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {domains.map((d) => (
-        <li class={`rounded-xl border px-4 py-4 text-center ${d.color}`}>
+      {domains.map((d, i) => (
+        <li data-reveal data-reveal-delay={(i % 3) + 1} class={`rounded-xl border px-4 py-4 text-center ${d.color}`}>
           <p class="text-sm font-bold">{d.label}</p>
           <p class="mt-1 text-xs opacity-80">{d.products}</p>
         </li>
@@ -47,8 +47,8 @@ const principles = [
     </ul>
 
     <div class="mt-14 grid grid-cols-1 gap-6 md:grid-cols-3">
-      {principles.map((p) => (
-        <div class="rounded-2xl border border-gray-100 bg-gray-50/60 p-8">
+      {principles.map((p, i) => (
+        <div data-reveal data-reveal-delay={i + 1} class="rounded-2xl border border-gray-100 bg-gray-50/60 p-8">
           <p class="text-sm font-black tracking-widest text-blue-600">{p.no}</p>
           <h3 class="mt-3 text-xl font-bold text-gray-900" data-jp-wrap>{p.title}</h3>
           <p class="mt-3 text-sm leading-relaxed text-gray-500" data-jp-wrap>{p.body}</p>

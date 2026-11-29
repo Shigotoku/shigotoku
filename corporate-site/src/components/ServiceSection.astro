@@ -1,11 +1,12 @@
 ---
-import { RUNWITH_LP, BUZZIT_LP, CLIPIT_LP, SHAPEIT_LP, DECKIT_LP, RAISEIT_LP, runwithLoginUrl, buzzitLoginUrl, clipitLoginUrl, shapeitLoginUrl, deckitLoginUrl, raiseitLoginUrl } from '../lib/urls';
-import { productImages } from '../lib/assets';
+import { RUNWITH_LP, BUZZIT_LP, CLIPIT_LP, SHAPEIT_LP, DECKIT_LP, RAISEIT_LP, PREDECK_LP, WRAPIT_LP, runwithLoginUrl, buzzitLoginUrl, clipitLoginUrl, shapeitLoginUrl, deckitLoginUrl, raiseitLoginUrl, predeckLoginUrl } from '../lib/urls';
+import { productImages, cardImages, videos } from '../lib/assets';
 
 const products = [
   {
     badge: 'FLAGSHIP PRODUCT',
     badgeClass: 'bg-blue-50 text-blue-600',
+    cover: { img: cardImages.runwith },
     name: 'ランウィズ',
     en: 'Runwith',
     description: '創業から資金調達まで。30以上のツールを搭載したオールインワンSaaS。',
@@ -28,6 +29,7 @@ const products = [
   {
     badge: 'SNS × 売上',
     badgeClass: 'bg-indigo-50 text-indigo-600',
+    cover: { img: cardImages.buzzit },
     name: 'バジット',
     en: 'BuzzIt',
     description: 'BtoC店舗向けSNS運用・売上トラッキングOS。毎朝5分のルーティンで回せます。',
@@ -50,6 +52,7 @@ const products = [
   {
     badge: '教える手間をなくす',
     badgeClass: 'bg-orange-50 text-orange-600',
+    cover: { img: cardImages.clipit },
     name: 'クリッピット',
     en: 'ClipIt',
     description: '操作するだけでスクショ付き業務マニュアルが完成。小さな会社のための教え方SaaS。',
@@ -72,6 +75,7 @@ const products = [
   {
     badge: 'みんなで良くする',
     badgeClass: 'bg-emerald-50 text-emerald-600',
+    cover: { img: cardImages.shapeit },
     name: 'シェイプイット',
     en: 'ShapeIt',
     description: 'バグ・使いにくさを最短10秒で記録。AIが整理し、チーム全員でサービスを改善する Product Feedback OS。',
@@ -95,6 +99,7 @@ const products = [
   {
     badge: '資料、できた。',
     badgeClass: 'bg-cyan-50 text-cyan-700',
+    cover: { img: cardImages.deckit },
     name: 'デキット',
     en: 'DeckIt',
     description: 'Google Drive の元資料と Style から、自分らしい Google Slides を短時間で。資料づくりのノウハウを蓄積するスタジオ。',
@@ -116,8 +121,33 @@ const products = [
     logo: { type: 'letter' as const, letter: 'D', bg: 'bg-cyan-700' },
   },
   {
+    badge: '話すだけで、発表できてく。',
+    badgeClass: 'bg-sky-50 text-sky-700',
+    name: 'プレデキ',
+    en: 'PreDeck',
+    description: 'スライドを読み込んで、話すだけ。専門用語に強い文字起こしと AI の原稿手直しで発表練習を支援。スライドも音声も端末の外に出ません。',
+    highlight: '話して、整える',
+    highlightSub: '発表練習スタジオ',
+    tags: ['文字起こし', 'AI原稿', '端末内処理'],
+    siteUrl: PREDECK_LP,
+    demoUrl: predeckLoginUrl(),
+    demoLabel: 'ログイン',
+    cover: { img: cardImages.predeck, video: videos.predeck },
+    accent: {
+      ring: 'from-sky-600 to-indigo-500',
+      shadow: 'shadow-sky-100',
+      btn: 'bg-sky-700 hover:bg-sky-800',
+      demo: 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100',
+      visual: 'from-sky-50 to-indigo-50 border-sky-100',
+      tag: 'border-sky-100 text-sky-800',
+      logoRing: 'ring-sky-100',
+    },
+    logo: { type: 'letter' as const, letter: 'P', bg: 'bg-sky-700' },
+  },
+  {
     badge: '集患を次の一手に',
     badgeClass: 'bg-violet-50 text-violet-600',
+    cover: { img: cardImages.raiseit },
     name: 'レイジット',
     en: 'RaiseIt',
     description: 'Search Console と GA4 をつなぎ、問い合わせを増やす改善を優先順位つきで提案。AI・制作会社に渡せる依頼文つき。',
@@ -138,6 +168,30 @@ const products = [
     },
     logo: { type: 'img' as const, src: productImages.raiseit, alt: 'レイジット' },
   },
+  {
+    badge: '先行受付中',
+    badgeClass: 'bg-violet-50 text-violet-700',
+    name: 'ラップイット',
+    en: 'WrapIt',
+    description: '会社のロゴ・色・言い回しのルールを守って、ショート動画をかんたんに。AI が台本のたたき台、人が確認して承認するだけ。',
+    highlight: '動画、仕上がった。',
+    highlightSub: 'ブランドを守る動画づくり',
+    tags: ['ショート動画', 'ブランドルール', '承認フロー'],
+    siteUrl: WRAPIT_LP,
+    demoUrl: WRAPIT_LP + '#cta',
+    demoLabel: '先行利用を申し込む',
+    cover: { img: '', video: videos.wrapitTeam },
+    accent: {
+      ring: 'from-violet-600 to-amber-400',
+      shadow: 'shadow-violet-100',
+      btn: 'bg-violet-600 hover:bg-violet-700',
+      demo: 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100',
+      visual: 'from-violet-50 to-amber-50 border-violet-100',
+      tag: 'border-violet-100 text-violet-700',
+      logoRing: 'ring-violet-100',
+    },
+    logo: { type: 'letter' as const, letter: 'W', bg: 'bg-violet-600' },
+  },
 ];
 
 const features = [
@@ -153,25 +207,45 @@ const features = [
     <div class="text-center mb-16 headline-fit-wrap">
       <span class="inline-block rounded-full bg-blue-50 px-4 py-1.5 text-sm font-semibold text-blue-600 mb-4">Service</span>
       <h2 class="text-4xl sm:text-5xl font-black tracking-tight text-gray-900" data-headline-fit>プロダクト</h2>
-      <p class="mx-auto mt-4 max-w-xl text-lg text-gray-500" data-jp-wrap>創業から集客、資料、マニュアル、改善まで。必要なものから選んで始められる、6つのプロダクト。</p>
+      <p class="mx-auto mt-4 max-w-xl text-lg text-gray-500" data-jp-wrap>創業から集客、資料、マニュアル、改善まで。必要なものから選んで始められる、8つのプロダクト。</p>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6">
-      {products.map((product) => (
-        <article class={`rounded-2xl bg-gradient-to-br ${product.accent.ring} p-px shadow-lg ${product.accent.shadow} h-full`}>
+      {products.map((product, i) => (
+        <article data-reveal data-reveal-delay={(i % 3) + 1} class={`rounded-2xl bg-gradient-to-br ${product.accent.ring} p-px shadow-lg ${product.accent.shadow} h-full`}>
           <div class="flex h-full flex-col rounded-[calc(1rem-1px)] bg-white p-5 sm:p-6">
-            <div class={`mb-4 flex min-h-[140px] flex-col items-center justify-center rounded-xl border bg-gradient-to-br p-4 text-center ${product.accent.visual}`}>
-              {product.logo.type === 'img' ? (
-                <div class={`mb-2 flex h-14 w-14 items-center justify-center rounded-xl bg-white p-1.5 shadow-sm ring-1 ${product.accent.logoRing}`}>
-                  <img src={product.logo.src} alt={product.logo.alt} class="h-full w-full object-contain" />
-                </div>
+            <div class={`group/cover relative mb-4 aspect-video overflow-hidden rounded-xl border bg-gradient-to-br ${product.accent.visual}`}>
+              {product.cover.video ? (
+                <video
+                  class="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover/cover:scale-105"
+                  src={product.cover.video}
+                  poster={product.cover.img}
+                  muted
+                  loop
+                  playsinline
+                  preload="none"
+                  data-autoplay
+                  aria-hidden="true"
+                ></video>
               ) : (
-                <div class={`mb-2 flex h-14 w-14 items-center justify-center rounded-xl ${product.logo.bg} text-2xl font-black text-white shadow-sm`}>
-                  {product.logo.letter}
-                </div>
+                <img src={product.cover.img} alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover/cover:scale-105" />
               )}
-              <p class="text-base font-black text-gray-900 leading-snug">{product.highlight}</p>
-              <p class="mt-0.5 text-xs text-gray-500">{product.highlightSub}</p>
+              <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/5 to-transparent"></div>
+              <div class="absolute bottom-3 left-3 right-3 flex items-center gap-2.5">
+                {product.logo.type === 'img' ? (
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white p-1 shadow-md">
+                    <img src={product.logo.src} alt={product.logo.alt} class="h-full w-full object-contain" />
+                  </div>
+                ) : (
+                  <div class={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${product.logo.bg} text-lg font-black text-white shadow-md`}>
+                    {product.logo.letter}
+                  </div>
+                )}
+                <div class="min-w-0 text-white">
+                  <p class="truncate text-sm font-black leading-tight drop-shadow">{product.highlight}</p>
+                  <p class="truncate text-[11px] opacity-90 drop-shadow">{product.highlightSub}</p>
+                </div>
+              </div>
             </div>
 
             <span class={`mb-2 inline-block w-fit rounded-full px-2.5 py-0.5 text-[11px] font-bold ${product.badgeClass}`}>{product.badge}</span>
@@ -199,6 +273,11 @@ const features = [
           </div>
         </article>
       ))}
+      <article data-reveal data-reveal-delay="3" class="flex h-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/50 p-8 text-center">
+        <p class="text-lg font-black text-gray-900">どれが合うか迷ったら</p>
+        <p class="mt-2 text-sm leading-relaxed text-gray-500" data-jp-wrap>お困りごとを教えてください。会社に合うプロダクトの使い方をご提案します。</p>
+        <a href="#contact" class="mt-5 inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700">お問い合わせ</a>
+      </article>
     </div>
 
     <div class="mt-20 mb-6 text-center">

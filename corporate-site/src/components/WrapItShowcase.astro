@@ -1,0 +1,54 @@
+---
+import { WRAPIT_LP } from '../lib/urls';
+import { videos } from '../lib/assets';
+
+const points = [
+  { title: '会社のルールを守る', body: 'ロゴ・色・言い回し・禁止表現を一度登録。誰が作っても同じトーンに。' },
+  { title: 'AI は下書き、人が承認', body: '台本のたたき台は AI。確認して承認するまで、書き出しも公開もされません。' },
+  { title: '人も、アニメも、マンガも', body: '採用・お知らせ・サービス紹介を、縦型のショート動画で。' },
+];
+---
+
+<section id="wrapit" class="relative overflow-hidden bg-[#101419] py-28 text-white">
+  <div class="pointer-events-none absolute -left-24 top-0 h-80 w-80 rounded-full bg-violet-600/25 blur-3xl"></div>
+  <div class="pointer-events-none absolute -right-24 bottom-0 h-80 w-80 rounded-full bg-amber-400/15 blur-3xl"></div>
+
+  <div class="relative mx-auto grid max-w-7xl items-center gap-14 px-6 lg:grid-cols-2 lg:px-8">
+    <div>
+      <span class="inline-block rounded-full border border-amber-300/40 bg-amber-300/10 px-4 py-1.5 text-sm font-semibold text-amber-200" data-reveal>NEW ・ 先行受付中</span>
+      <h2 class="mt-5 text-4xl font-black tracking-tight sm:text-5xl" data-reveal data-reveal-delay="1">
+        WrapIt<span class="ml-3 text-2xl font-medium text-amber-200 sm:text-3xl">動画、仕上がった。</span>
+      </h2>
+      <p class="mt-5 max-w-xl text-lg leading-relaxed text-[#d5dee6]" data-reveal data-reveal-delay="2" data-jp-wrap>
+        写真と文章から、会社らしいショート動画をすぐ。DeckIt の「資料」づくりを、「動画」へ。
+      </p>
+
+      <ul class="mt-8 space-y-4">
+        {points.map((p, i) => (
+          <li class="flex gap-4 rounded-xl border border-white/10 bg-white/5 px-5 py-4" data-reveal data-reveal-delay={(i % 3) + 1}>
+            <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-300 text-sm font-black text-[#101419]">{i + 1}</span>
+            <div>
+              <p class="font-bold">{p.title}</p>
+              <p class="mt-1 text-sm leading-relaxed text-[#c8d4dc]" data-jp-wrap>{p.body}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div class="mt-9 flex flex-wrap gap-3" data-reveal>
+        <a href={WRAPIT_LP} class="inline-flex items-center justify-center rounded-lg bg-amber-300 px-7 py-3.5 text-sm font-semibold text-[#101419] transition-colors hover:bg-amber-200">WrapIt を見る</a>
+        <a href={`${WRAPIT_LP}#cta`} class="inline-flex items-center justify-center rounded-lg border border-white/30 px-7 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-white/10">先行利用を申し込む</a>
+      </div>
+      <p class="mt-5 text-xs text-[#9fb0bc]" data-jp-wrap>※ 動画は AI で生成したイメージです。実際の仕上がりは素材とルール設定によって異なります。</p>
+    </div>
+
+    <div class="relative mx-auto flex h-[30rem] w-full max-w-md items-center justify-center sm:h-[34rem]" data-reveal data-reveal-delay="2">
+      <figure class="phone-frame float-slow absolute left-0 top-12 w-40 sm:w-48" style="--r:-6deg; transform: rotate(-6deg);">
+        <video src={videos.wrapitRecruit} muted loop playsinline preload="none" data-autoplay></video>
+      </figure>
+      <figure class="phone-frame float-slow absolute right-0 top-0 w-44 sm:w-52" style="--r:4deg; transform: rotate(4deg); animation-delay: -3s;">
+        <video src={videos.wrapitMascot} muted loop playsinline preload="none" data-autoplay></video>
+      </figure>
+    </div>
+  </div>
+</section>

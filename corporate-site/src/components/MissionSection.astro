@@ -14,8 +14,8 @@ import { missionCards } from '../data/content';
       </p>
     </div>
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-      {missionCards.map((item) => (
-        <div class="rounded-2xl border border-gray-100 bg-white p-8 shadow-sm hover:shadow-md transition-shadow text-center">
+      {missionCards.map((item, i) => (
+        <div data-reveal data-reveal-delay={i + 1} class="rounded-2xl border border-gray-100 bg-white p-8 shadow-sm hover:shadow-md transition-shadow text-center">
           <div class="flex items-center justify-center mb-5 h-28">
             <img src={item.img} alt={item.title} class="h-full w-auto object-contain" />
           </div>
