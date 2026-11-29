@@ -27,6 +27,10 @@
   --color-success-600: #16a34a;
 
   --font-sans: "Inter", "Noto Sans JP", sans-serif;
+  --font-display: "Shippori Mincho", "Noto Serif JP", "Hiragino Mincho ProN", serif;
+  --color-ink: #0a0f1f;
+  --color-ivory: #f7f5f0;
+  --color-gold: #c8a96a;
 }
 
 body {
@@ -76,4 +80,62 @@ body {
   line-break: strict;
   overflow-wrap: break-word;
   text-wrap: pretty;
+}
+
+/* ---- 洗練: 見出しは明朝、地は墨色×生成り×金 ---- */
+main h2,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
+}
+main h2 { font-weight: 700; }
+
+.gold-text {
+  background: linear-gradient(100deg, #e9d3a1 0%, #c8a96a 45%, #f3e3bd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hairline { border-color: rgba(200, 169, 106, 0.28); }
+
+.glass {
+  background: linear-gradient(160deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
+  border: 1px solid rgba(255,255,255,0.12);
+  box-shadow: 0 30px 80px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.12);
+  backdrop-filter: blur(14px);
+}
+
+@keyframes aurora {
+  0%, 100% { transform: translate3d(0,0,0) scale(1); opacity: .55; }
+  50% { transform: translate3d(3%, -4%, 0) scale(1.12); opacity: .8; }
+}
+.aurora { animation: aurora 14s ease-in-out infinite; will-change: transform; }
+
+@keyframes float-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.float-y { animation: float-y 7s ease-in-out infinite; }
+
+@keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.bar-grow { transform-origin: left; animation: bar-grow 1.6s cubic-bezier(.22,1,.36,1) .4s both; }
+
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.marquee-track { animation: marquee 40s linear infinite; }
+.marquee-track:hover { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html.js [data-reveal] {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity .8s ease, transform .8s cubic-bezier(.22,1,.36,1);
+  }
+  html.js [data-reveal][data-reveal-delay='1'] { transition-delay: .08s; }
+  html.js [data-reveal][data-reveal-delay='2'] { transition-delay: .16s; }
+  html.js [data-reveal][data-reveal-delay='3'] { transition-delay: .24s; }
+  html.js [data-reveal].is-visible { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora, .float-y, .marquee-track, .ticker-track, .bar-grow { animation: none !important; }
 }

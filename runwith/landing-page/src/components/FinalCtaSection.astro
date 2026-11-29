@@ -6,18 +6,18 @@ const loginUrl = appPath('/login');
 const bullets = ['クレジットカード不要', '会社設立ナビは無料', 'いつでもキャンセル可能'];
 ---
 
-<section class="bg-slate-950 px-4 py-24 sm:px-6 sm:py-32">
+<section class="relative isolate overflow-hidden bg-[#0a0f1f] px-4 py-24 sm:px-6 sm:py-32"><div class="aurora pointer-events-none absolute left-1/2 top-0 -z-10 h-[30rem] w-[44rem] -translate-x-1/2 rounded-full bg-[#c8a96a]/20 blur-[130px]"></div>
   <div class="mx-auto max-w-3xl text-center headline-fit-wrap">
-    <p class="mb-4 text-sm font-semibold uppercase tracking-widest text-slate-500">Get Started</p>
+    <p class="mb-4 text-xs font-semibold uppercase tracking-[0.3em] text-[#c8a96a]">Get Started</p>
     <h2 class="text-4xl font-extrabold leading-tight text-white sm:text-5xl" data-headline-fit>今日、最初の一歩を踏み出す。</h2>
     <p class="mx-auto mt-5 max-w-xl text-lg text-slate-400">会社設立ナビは無料で使えます。登録してすぐに、あなたのスタートアップの旅を始めてください。</p>
     <div class="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-      <a href={loginUrl} class="group inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-8 py-4 text-base font-bold text-slate-900 transition-all hover:bg-slate-100 sm:w-auto">
+      <a href={loginUrl} class="group inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#f3e3bd] via-[#e0c485] to-[#c8a96a] px-8 py-4 text-base font-bold text-[#0a0f1f] shadow-[0_10px_40px_rgba(200,169,106,0.35)] transition-all hover:brightness-105 sm:w-auto">
         無料アカウントを作成する
         <Icon name="arrow-right" class="h-5 w-5 transition-transform group-hover:translate-x-0.5" />
       </a>
     </div>
-    <div class="mt-8 flex flex-wrap justify-center gap-5 text-xs text-slate-600">
+    <div class="mt-8 flex flex-wrap justify-center gap-5 text-xs text-slate-400">
       {bullets.map((t) => (
         <span class="flex items-center gap-1.5">
           <Icon name="check-circle" class="h-3.5 w-3.5 text-emerald-500" />

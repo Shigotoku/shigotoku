@@ -3,26 +3,32 @@ import Icon from './Icon.astro';
 import { problems } from '../data/content';
 ---
 
-<section class="border-b border-slate-100 bg-white px-4 py-20 sm:px-6 sm:py-24">
-  <div class="mx-auto max-w-4xl">
-    <div class="mb-12 text-center headline-fit-wrap">
-      <p class="mb-3 text-sm font-semibold uppercase tracking-widest text-slate-400">Problem → Solution</p>
-      <h2 class="text-3xl font-extrabold text-slate-900 sm:text-4xl" data-headline-fit>起業家が費やす時間のほとんどは、本業ではない。</h2>
-      <p class="mx-auto mt-4 max-w-xl text-slate-500">手続き・調査・書類作成。これらを半分にすることが、私たちのミッションです。</p>
+<section class="bg-[#f7f5f0] px-4 py-20 sm:px-6 sm:py-28">
+  <div class="mx-auto max-w-5xl">
+    <div class="mb-14 text-center headline-fit-wrap">
+      <p class="mb-3 text-xs font-semibold uppercase tracking-[0.3em] text-[#a8873f]">Problem → Solution</p>
+      <h2 class="text-3xl text-slate-900 sm:text-4xl" data-headline-fit>起業家の時間は、本業のためにある。</h2>
+      <p class="mx-auto mt-5 max-w-xl text-slate-500">手続き・調査・書類作成。これらにかかる時間を半分にすることが、ランウィズの役割です。</p>
     </div>
-    <div class="space-y-4">
-      {problems.map((p) => (
-        <div class="grid grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 sm:grid-cols-2">
-          <div class="flex items-start gap-4 bg-slate-50 px-6 py-5">
-            <div class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200">
-              <span class="text-xs font-bold text-slate-500">✕</span>
+
+    <div class="space-y-5">
+      {problems.map((p, i) => (
+        <div class="grid grid-cols-1 items-stretch overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.05)] md:grid-cols-[1fr_auto_1fr]">
+          <div class="flex items-start gap-4 px-6 py-6 sm:px-8">
+            <span class="font-display text-2xl font-extrabold leading-none text-slate-300">0{i + 1}</span>
+            <div>
+              <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-widest text-slate-400">Before</p>
+              <p class="text-sm leading-relaxed text-slate-500">{p.before}</p>
             </div>
-            <p class="text-sm leading-relaxed text-slate-600">{p.before}</p>
           </div>
-          <div class="flex items-start gap-4 border-t border-slate-200 bg-white px-6 py-5 sm:border-l sm:border-t-0">
-            <div class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-100">
-              <Icon name="check-circle" class="h-3.5 w-3.5 text-primary-600" />
-            </div>
+          <div class="flex items-center justify-center border-y border-slate-100 bg-slate-50 px-4 py-2 md:border-x md:border-y-0 md:px-5">
+            <Icon name="arrow-right" class="h-5 w-5 rotate-90 text-[#c8a96a] md:rotate-0" />
+          </div>
+          <div class="bg-gradient-to-br from-primary-50/70 to-white px-6 py-6 sm:px-8">
+            <p class="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-primary-600">
+              <Icon name="check-circle" class="h-3.5 w-3.5" />
+              With Runwith
+            </p>
             <p class="text-sm font-medium leading-relaxed text-slate-800">{p.after}</p>
           </div>
         </div>
