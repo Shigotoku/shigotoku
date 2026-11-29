@@ -79,18 +79,18 @@ body {
 }
 
 /* ---- 熱量: 黒 × 電光ブルー × オレンジ、極太の見出し ---- */
-:root { --hot: #ff5a1f; --hot-2: #ffb020; --volt: #3b82f6; }
+:root { --hot: #ffa573; --hot-2: #ffd9a6; --volt: #3b82f6; }
 
 .text-hot { color: var(--hot); }
 .hot-grad {
-  background: linear-gradient(95deg, #ff5a1f 0%, #ff8a1f 55%, #ffb020 100%);
+  background: linear-gradient(95deg, #ffa573 0%, #ffc08a 55%, #ffd9a6 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .btn-hot {
-  background: linear-gradient(95deg, #ff5a1f, #ff8a1f);
-  box-shadow: 0 12px 40px rgba(255, 90, 31, 0.45);
+  background: linear-gradient(95deg, #ffa573, #ffc08a);
+  box-shadow: 0 10px 30px rgba(255, 165, 115, 0.3);
 }
 .btn-hot:hover { filter: brightness(1.08); transform: translateY(-1px); }
 
@@ -102,7 +102,7 @@ body {
 @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .marquee-track { animation: marquee 30s linear infinite; }
 
-@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(255, 90, 31, .6); } 100% { box-shadow: 0 0 0 14px rgba(255, 90, 31, 0); } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(255, 165, 115, .6); } 100% { box-shadow: 0 0 0 14px rgba(255, 165, 115, 0); } }
 .pulse-dot { animation: pulse-ring 1.6s ease-out infinite; }
 
 @media (prefers-reduced-motion: no-preference) {

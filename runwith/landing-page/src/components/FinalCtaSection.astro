@@ -18,14 +18,14 @@ const bullets = ['クレジットカード不要', '会社設立ナビは無料'
     aria-hidden="true"
   ></video>
   <div class="absolute inset-0 -z-10 bg-[#07070b]/75"></div>
-  <div class="absolute inset-0 -z-10 bg-gradient-to-t from-[#ff5a1f]/25 via-transparent to-transparent"></div>
+  <div class="absolute inset-0 -z-10 bg-gradient-to-t from-[#ffa573]/25 via-transparent to-transparent"></div>
 
   <div class="mx-auto max-w-3xl text-center headline-fit-wrap">
-    <p class="mb-4 text-sm font-black uppercase tracking-[0.25em] text-[#ff5a1f]">Your turn</p>
+    <p class="mb-4 text-sm font-black uppercase tracking-[0.25em] text-[#ffa573]">Your turn</p>
     <h2 class="text-4xl font-black leading-tight text-white sm:text-6xl" data-headline-fit>次は、<span class="hot-grad">あなたの番</span>だ。</h2>
     <p class="mx-auto mt-6 max-w-xl text-lg text-slate-200">会社設立ナビは無料。登録してすぐ、最初の一歩から動き出せる。</p>
     <div class="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-      <a href={loginUrl} class="btn-hot group inline-flex w-full items-center justify-center gap-2 rounded-xl px-10 py-4 text-lg font-black text-white transition-all sm:w-auto">
+      <a href={loginUrl} class="btn-hot group inline-flex w-full items-center justify-center gap-2 rounded-xl px-10 py-4 text-lg font-black text-[#2b1408] transition-all sm:w-auto">
         無料で走り出す
         <Icon name="arrow-right" class="h-5 w-5 transition-transform group-hover:translate-x-1" />
       </a>
@@ -33,7 +33,7 @@ const bullets = ['クレジットカード不要', '会社設立ナビは無料'
     <div class="mt-8 flex flex-wrap justify-center gap-5 text-xs text-slate-300">
       {bullets.map((t) => (
         <span class="flex items-center gap-1.5">
-          <Icon name="check-circle" class="h-3.5 w-3.5 text-[#ff5a1f]" />
+          <Icon name="check-circle" class="h-3.5 w-3.5 text-[#ffa573]" />
           {t}
         </span>
       ))}
