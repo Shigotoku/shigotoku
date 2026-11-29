@@ -79,6 +79,12 @@ const stats = [
     ];
     const shuffle = <T,>(a: T[]) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
     const order = shuffle(clips);
+    // 前回の最初の映像と同じにならないようにする
+    try {
+      const last = localStorage.getItem('rw-hero-first');
+      if (last && order[0][0] === last) order.push(order.shift()!);
+      localStorage.setItem('rw-hero-first', order[0][0]);
+    } catch {}
     const vids = Array.from(reel.querySelectorAll<HTMLVideoElement>('.reel-v'));
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const FADE = 1.2; // 秒: 終わる少し前から次の映像を重ねる
