@@ -150,7 +150,14 @@ async function publishFacebookPage(
   const body: Record<string, unknown> = { message: message.slice(0, 5000) };
   if (imageUrl) body.url = imageUrl;
 
-  const endpoint = imageUrl ? `/${pageId}/photos` : `/${pageId}/feed`;
+  const isVideo = !!imageUrl && isVideoUrl(imageUrl);
+  if (isVideo) {
+    delete body.url;
+    body.file_url = imageUrl;
+    body.description = body.message;
+    delete body.message;
+  }
+  const endpoint = imageUrl ? (isVideo ? `/${pageId}/videos` : `/${pageId}/photos`) : `/${pageId}/feed`;
   const result = await graphPost(endpoint, pageToken, body);
   if (!result.ok) {
     return { platform: 'facebook', success: false, message: result.error ?? 'Facebook publish failed' };
@@ -208,6 +215,13 @@ export async function publishToMeta(
   aiGenerated?: boolean,
 ): Promise<MetaPublishResult[]> {
   const results: MetaPublishResult[] = [];
+  if (connection.expiresAt && new Date(connection.expiresAt).getTime() < Date.now()) {
+    return contents.map((c) => ({
+      platform: c.platform,
+      success: false,
+      message: 'Meta のトークン期限が切れています。設定の SNS 連携から再連携してください',
+    }));
+  }
   const igToken = connection.pageAccessToken ?? connection.accessToken;
   const pageToken = connection.pageAccessToken ?? connection.accessToken;
 
@@ -253,20 +267,21 @@ export async function publishToMeta(
         }
         break;
 
-      case 'line':
+      case 'facebook':
         if (connection.pageId) {
           results.push(await publishFacebookPage(connection.pageId, pageToken, item.content, media));
         } else {
-          results.push({ platform: 'facebook', success: false, message: 'Facebook Page 未連携' });
+          results.push({ platform: 'facebook', success: false, message: 'Facebook ページが未連携です（ページ管理者権限で再連携してください）' });
         }
         break;
 
       default:
-        if (connection.pageId) {
-          results.push(await publishFacebookPage(connection.pageId, pageToken, item.content, media));
-        } else {
-          results.push({ platform: item.platform, success: false, message: 'Meta 未連携' });
-        }
+        // LINE / GBP / TikTok など Meta 対象外の媒体を Facebook へ誤投稿しない
+        results.push({
+          platform: item.platform,
+          success: false,
+          message: `${item.platform} は Meta 自動投稿の対象外です`,
+        });
     }
   }
 

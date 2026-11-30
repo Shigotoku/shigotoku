@@ -10,7 +10,7 @@ import { CharCount } from './calendarUtils';
 const COMPOSE_TARGETS: Record<string, { platform: string; label: string; native?: PublishMode }> = {
   x: { platform: 'x_thread', label: 'X投稿', native: 'x_free' },
   instagram: { platform: 'instagram', label: 'Instagram', native: 'meta' },
-  'facebook-threads': { platform: 'threads', label: 'Threads', native: 'meta' },
+  'facebook-threads': { platform: 'facebook', label: 'Facebook', native: 'meta' },
   line: { platform: 'line', label: 'LINE', native: 'line' },
   gbp: { platform: 'gbp', label: 'Googleビジネス', native: 'gbp' },
   tiktok: { platform: 'tiktok', label: 'TikTok' },

@@ -38,8 +38,11 @@ export function assertConnectedForPublishMode(
       }
       return null;
     case 'meta':
-      if (!settings.metaAccessToken || !settings.metaIgUserId) {
-        return 'Instagram / Meta がこの配信キャラで未連携です。';
+      if (!settings.metaAccessToken || (!settings.metaIgUserId && !settings.metaPageId)) {
+        return 'Instagram / Facebook（Meta）がこの配信キャラで未連携です。';
+      }
+      if (settings.metaTokenExpiresAt && new Date(settings.metaTokenExpiresAt).getTime() < Date.now()) {
+        return 'Meta のトークン期限が切れています。設定の SNS 連携から再連携してください。';
       }
       return null;
     case 'line':
