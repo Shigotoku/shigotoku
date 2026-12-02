@@ -1,0 +1,20 @@
+{
+  "name": "shigotoku-os",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Shigotoku OS(独立製品)。ルート package.json とは独立したワークスペース。",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "dev:server": "npm run dev -w @shigotoku-os/server",
+    "gen-token": "node scripts/gen-token.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.0"
+  }
+}

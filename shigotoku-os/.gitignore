@@ -1,0 +1,7 @@
+# メディトク資料(Drive が原本。Git に載せない)
+docs/_drive-import/*
+!docs/_drive-import/.gitkeep
+.env
+.env.*
+node_modules/
+

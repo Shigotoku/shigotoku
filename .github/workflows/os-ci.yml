@@ -1,0 +1,36 @@
+name: Shigotoku OS CI
+
+# Shigotoku OS 専用。デプロイは行わない(本番に触れない)。既存の ci.yml / deploy.yml とは独立。
+on:
+  push:
+    paths:
+      - 'shigotoku-os/**'
+      - '.github/workflows/os-ci.yml'
+  pull_request:
+    paths:
+      - 'shigotoku-os/**'
+      - '.github/workflows/os-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: os-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: typecheck / test / audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shigotoku-os
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shigotoku-os/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high

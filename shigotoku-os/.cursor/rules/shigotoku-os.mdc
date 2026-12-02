@@ -1,0 +1,13 @@
+---
+description: Shigotoku OS 開発時のガード(他製品に触れない・クラウド変更は承認制)
+globs: shigotoku-os/**
+alwaysApply: false
+---
+
+# Shigotoku OS ガード
+
+- 詳細は `shigotoku-os/AGENTS.md` を最優先で読む。
+- 編集は `shigotoku-os/` 内のみ。`buzzit/` `runwith/` `clipit/` `shapeit/` `deckit/` `raiseit/` `PreDeck/` `corporate-site/` `deploy/` `.github/` は変更しない(変更案は提出)。
+- クラウド操作(gcloud / firebase / terraform apply / デプロイ / 課金 / OAuth 設定)は実行せず、手順書にする。承認済みと明示された場合のみ実行。
+- 秘密をファイル・ログ・チャットに出さない。
+- 実装前に `docs/DESIGN_REVIEW_v0.1.md` の承認状況を `docs/CURRENT_STATUS.md` で確認する。未承認なら実装しない。

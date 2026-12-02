@@ -1,0 +1,16 @@
+{
+  "name": "@shigotoku-os/server",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "start": "node src/index.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@shigotoku-os/storage": "*",
+    "zod": "^4.0.0"
+  }
+}
