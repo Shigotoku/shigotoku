@@ -11,7 +11,11 @@
 - 既存リポジトリの読み取り調査(構成、ADR、CI/CD、Firebase プロジェクト一覧)。
 - `shigotoku-os/` に設計レビュー資料と管理ドキュメントの雛形を作成。
 
-## 責任者回答の反映(2026-12-02)`r`n`r`nモノレポ / Firestore / `os.shigotoku.com` / 法人名義 / サービスアカウント方式 / dev なし(本番のみ)を確定。`deploy.yml` に `shigotoku-os/**` の除外を追加(未コミット)。詳細は `DESIGN_REVIEW_v0.1.md` §13.0。`r`n`r`n## 未実施・ブロッカー
+## 責任者回答の反映(2026-12-02)
+
+モノレポ / Firestore / `os.shigotoku.com` / 法人名義 / サービスアカウント方式 / dev なし(本番のみ)を確定。`deploy.yml` に `shigotoku-os/**` の除外を追加(コミット済み)。詳細は `DESIGN_REVIEW_v0.1.md` §13.0。
+
+## 未実施・ブロッカー
 
 | 項目 | 状態 |
 |---|---|

@@ -8,5 +8,4 @@
 
 - v0.3 案: 暫定手動運用をやめ最初から自社 MCP(MCP v0)を作る案、連携方針、分離可能性の方針を追加(承認待ち)。
 
-- MCP v0 実装(ローカル): packages/storage(範囲固定の読取専用ストレージ、Google/Memory 実装)、pps/server(MCP: search_documents / read_document、Bearer 認証、レート制限、監査ログ)、試験 32 件、os-ci.yml、Dockerfile、セットアップ手順書。HTTP フレームワークは v0 では Hono でなく素の 
-ode:http(依存最小化)。
+- MCP v0 実装(ローカル): packages/storage(範囲固定の読取専用ストレージ、Google/Memory 実装)、apps/server(MCP: search_documents / read_document、Bearer 認証、レート制限、監査ログ)、試験 32 件、os-ci.yml、Dockerfile、セットアップ手順書。HTTP フレームワークは v0 では Hono でなく素の `node:http`(依存最小化)。
