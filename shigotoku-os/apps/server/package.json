@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@shigotoku-os/bridge": "*",
     "@shigotoku-os/storage": "*",

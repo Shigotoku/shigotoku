@@ -1,0 +1,130 @@
+import { createHash } from 'node:crypto';
+import { Firestore, type DocumentData } from '@google-cloud/firestore';
+import { OsError, type Artifact, type DriveBinding, type Grant, type Operation, type Repository, type Tenant, type User } from './domain.ts';
+
+/**
+ * Firestore 実装(東京リージョン想定)。【エミュレータ未実行: 本 PC に Java/firebase-tools がないため、
+ * 契約テスト(repository.contract.test.ts)は FIRESTORE_EMULATOR_HOST 設定時のみ実行される】
+ *
+ * データ配置(テナント分離):
+ *   tenants/{tid}                      テナント
+ *   tenants/{tid}/operations/{sha256(key)}  操作記録(冪等キーがそのまま索引)
+ *   tenants/{tid}/artifacts/{artifactId}    成果物
+ *   tenants/{tid}/usage/{period}            月次使用量
+ *   tenantBindings/{tid}               ワークスペース共有フォルダ
+ *   folderClaims/{folderId}            フォルダの専有(他テナントによる取り違え登録を原子的に防ぐ)
+ *   users/{uid}, bindings/{uid}, grants/{id}  ID だけで引く必要があるもの(tenantId を保持)
+ * 秘密(OAuth リフレッシュトークン等)はここに平文で置かない(KMS 暗号化 = crypto.ts を介す)。
+ */
+export class FirestoreRepository implements Repository {
+  private readonly db: Firestore;
+
+  constructor(db?: Firestore) {
+    this.db = db ?? new Firestore({ ignoreUndefinedProperties: true });
+  }
+
+  /** 試験・運用の共通ファクトリ。FIRESTORE_EMULATOR_HOST があればエミュレータへ接続する */
+  static create(opts: { projectId: string; databaseId?: string }): FirestoreRepository {
+    return new FirestoreRepository(new Firestore({ projectId: opts.projectId, databaseId: opts.databaseId, ignoreUndefinedProperties: true }));
+  }
+
+  private opKey(key: string): string {
+    return createHash('sha256').update(key).digest('hex');
+  }
+
+  private async read<T>(path: string): Promise<T | null> {
+    const s = await this.db.doc(path).get();
+    return s.exists ? (s.data() as T) : null;
+  }
+
+  async putTenant(t: Tenant): Promise<void> {
+    await this.db.doc(`tenants/${t.id}`).set(t);
+  }
+  async getTenant(id: string): Promise<Tenant | null> {
+    return this.read<Tenant>(`tenants/${id}`);
+  }
+  async putUser(u: User): Promise<void> {
+    await this.db.doc(`users/${u.id}`).set(u);
+  }
+  async getUser(id: string): Promise<User | null> {
+    return this.read<User>(`users/${id}`);
+  }
+  async putBinding(b: DriveBinding): Promise<void> {
+    await this.db.doc(`bindings/${b.userId}`).set(b);
+  }
+  async getBinding(userId: string): Promise<DriveBinding | null> {
+    return this.read<DriveBinding>(`bindings/${userId}`);
+  }
+
+  async getTenantBinding(tenantId: string) {
+    return this.read<{ tenantId: string; rootFolderId: string }>(`tenantBindings/${tenantId}`);
+  }
+
+  /** フォルダの専有を原子的に確保する。他テナントが確保済みなら FORBIDDEN */
+  async putTenantBinding(b: { tenantId: string; rootFolderId: string }): Promise<void> {
+    await this.db.runTransaction(async (tx) => {
+      const claimRef = this.db.doc(`folderClaims/${b.rootFolderId}`);
+      const bindRef = this.db.doc(`tenantBindings/${b.tenantId}`);
+      const [claim, current] = await Promise.all([tx.get(claimRef), tx.get(bindRef)]);
+      if (claim.exists && (claim.data() as { tenantId: string }).tenantId !== b.tenantId) {
+        throw new OsError('FORBIDDEN', 'そのフォルダは他のワークスペースが使用しています');
+      }
+      const old = current.exists ? (current.data() as { rootFolderId: string }).rootFolderId : undefined;
+      if (old && old !== b.rootFolderId) tx.delete(this.db.doc(`folderClaims/${old}`)); // 付け替え時は旧フォルダを解放
+      tx.set(claimRef, { tenantId: b.tenantId });
+      tx.set(bindRef, { tenantId: b.tenantId, rootFolderId: b.rootFolderId });
+    });
+  }
+
+  async findTenantBindingByFolder(rootFolderId: string) {
+    const claim = await this.read<{ tenantId: string }>(`folderClaims/${rootFolderId}`);
+    return claim ? { tenantId: claim.tenantId, rootFolderId } : null;
+  }
+
+  async getGrant(id: string): Promise<Grant | null> {
+    return this.read<Grant>(`grants/${id}`);
+  }
+  async putGrant(g: Grant): Promise<void> {
+    await this.db.doc(`grants/${g.id}`).set(g);
+  }
+  async listGrants(userId: string): Promise<Grant[]> {
+    const q = await this.db.collection('grants').where('userId', '==', userId).get();
+    return q.docs.map((d) => d.data() as Grant).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async findOperation(tenantId: string, key: string): Promise<Operation | null> {
+    return this.read<Operation>(`tenants/${tenantId}/operations/${this.opKey(key)}`);
+  }
+  async putOperation(op: Operation): Promise<void> {
+    await this.db.doc(`tenants/${op.tenantId}/operations/${this.opKey(op.idempotencyKey)}`).set(op as unknown as DocumentData);
+  }
+
+  async putArtifact(a: Artifact): Promise<void> {
+    await this.db.doc(`tenants/${a.tenantId}/artifacts/${a.artifactId}`).set(a as unknown as DocumentData);
+  }
+  async getArtifact(tenantId: string, artifactId: string): Promise<Artifact | null> {
+    return this.read<Artifact>(`tenants/${tenantId}/artifacts/${artifactId}`);
+  }
+  async findArtifactByFile(tenantId: string, externalFileId: string): Promise<Artifact | null> {
+    const q = await this.db.collection(`tenants/${tenantId}/artifacts`).where('externalFileId', '==', externalFileId).limit(1).get();
+    return q.empty ? null : (q.docs[0]!.data() as Artifact);
+  }
+  async listArtifacts(tenantId: string): Promise<Artifact[]> {
+    const q = await this.db.collection(`tenants/${tenantId}/artifacts`).get();
+    return q.docs.map((d) => d.data() as Artifact);
+  }
+
+  async incrementUsage(tenantId: string, period: string): Promise<number> {
+    const ref = this.db.doc(`tenants/${tenantId}/usage/${period}`);
+    return this.db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const n = (s.exists ? ((s.data() as { count: number }).count ?? 0) : 0) + 1;
+      tx.set(ref, { count: n });
+      return n;
+    });
+  }
+
+  async close(): Promise<void> {
+    await this.db.terminate();
+  }
+}

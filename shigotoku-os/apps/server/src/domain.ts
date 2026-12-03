@@ -109,6 +109,9 @@ export interface Artifact {
 export interface Repository {
   getTenant(id: string): Promise<Tenant | null>;
   getUser(id: string): Promise<User | null>;
+  putTenant(t: Tenant): Promise<void>;
+  putUser(u: User): Promise<void>;
+  putBinding(b: DriveBinding): Promise<void>;
   getBinding(userId: string): Promise<DriveBinding | null>;
   /** ワークスペース(テナント)の既定の保存先。共有フォルダ 1 つを全員で使う場合 */
   getTenantBinding(tenantId: string): Promise<{ tenantId: string; rootFolderId: string } | null>;
@@ -144,6 +147,15 @@ export class MemoryRepository implements Repository {
   }
   async getUser(id: string) {
     return this.users.get(id) ?? null;
+  }
+  async putTenant(t: Tenant) {
+    this.tenants.set(t.id, { ...t });
+  }
+  async putUser(u: User) {
+    this.users.set(u.id, { ...u });
+  }
+  async putBinding(b: DriveBinding) {
+    this.bindings.set(b.userId, { ...b });
   }
   async getBinding(userId: string) {
     return this.bindings.get(userId) ?? null;

@@ -24,3 +24,5 @@
 
 
 - 案 B 採用: ワークスペース共有フォルダ登録 API(検証ファイルによる取り違え防止)。テスト 99 件。
+
+- 実 Drive 接続(ADC + impersonation、検証専用)、live 試験スクリプト、AI Bridge 同時取得の二重実行バグ修正、FirestoreRepository(エミュレータ契約テスト付き・未実行)、KeyProvider(Local/CloudKms)。テスト 113 件 + 6 スキップ。

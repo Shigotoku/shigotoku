@@ -1,0 +1,84 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { MemoryRepository, OsError, type Artifact, type Repository } from './domain.ts';
+import { FirestoreRepository } from './firestore-repository.ts';
+
+/** Repository の契約テスト。Memory は常時、Firestore は FIRESTORE_EMULATOR_HOST があるときのみ実行 */
+function contract(name: string, make: () => Repository, opts: { skip?: boolean; close?: () => Promise<void> } = {}) {
+  describe.skipIf(opts.skip)(`Repository 契約: ${name}`, () => {
+    const repo = make();
+    const run = randomUUID().slice(0, 8);
+    const T1 = `t1-${run}`;
+    const T2 = `t2-${run}`;
+    const art = (tenantId: string, id: string, file: string): Artifact => ({
+      artifactId: id, tenantId, workspaceId: tenantId, storageProvider: 'x', externalFileId: file, title: id, mimeType: 'text/markdown', sourceClient: 'c',
+      createdBy: 'u', updatedBy: 'u', createdAt: '2026-12-03T00:00:00Z', updatedAt: '2026-12-03T00:00:00Z', revision: 1, tags: [], state: 'DRAFT', operationId: 'op', revisionNumber: 1,
+    });
+    afterAll(async () => opts.close?.());
+
+    it('テナント・ユーザー・保存先の保存と取得(なければ null)', async () => {
+      await repo.putTenant({ id: T1, name: '会社1', status: 'active', monthlyOpLimit: 5 });
+      await repo.putUser({ id: `u-${run}`, tenantId: T1, email: 'a@example.com', role: 'owner', status: 'active' });
+      await repo.putBinding({ userId: `u-${run}`, tenantId: T1, rootFolderId: `F-${run}` });
+      expect((await repo.getTenant(T1))?.name).toBe('会社1');
+      expect((await repo.getUser(`u-${run}`))?.role).toBe('owner');
+      expect((await repo.getBinding(`u-${run}`))?.rootFolderId).toBe(`F-${run}`);
+      expect(await repo.getTenant('none')).toBeNull();
+      expect(await repo.getBinding('none')).toBeNull();
+    });
+
+    it('テナント共有フォルダ: 他テナントは同じフォルダを確保できない', async () => {
+      await repo.putTenantBinding({ tenantId: T1, rootFolderId: `S-${run}` });
+      expect((await repo.getTenantBinding(T1))?.rootFolderId).toBe(`S-${run}`);
+      expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
+      if (repo instanceof FirestoreRepository) {
+        await expect(repo.putTenantBinding({ tenantId: T2, rootFolderId: `S-${run}` })).rejects.toBeInstanceOf(OsError);
+      }
+      expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
+    });
+
+    it('grant: 保存・取得・利用者ごとの一覧・失効の反映', async () => {
+      const g = { id: `g-${run}`, tenantId: T1, userId: `u-${run}`, clientId: 'c', clientName: 'ChatGPT', scopes: ['files:read' as const], createdAt: '2026-12-03T00:00:00Z' };
+      await repo.putGrant(g);
+      await repo.putGrant({ ...g, id: `g2-${run}`, createdAt: '2026-12-03T00:00:01Z' });
+      expect((await repo.listGrants(`u-${run}`)).map((x) => x.id)).toEqual([`g-${run}`, `g2-${run}`]);
+      await repo.putGrant({ ...g, revokedAt: '2026-12-03T01:00:00Z' });
+      expect((await repo.getGrant(`g-${run}`))?.revokedAt).toBeDefined();
+      expect(await repo.listGrants('nobody')).toEqual([]);
+    });
+
+    it('操作記録: 冪等キーで取得でき、テナントをまたいで見えない。更新は上書き', async () => {
+      const op = { id: 'op1', tenantId: T1, idempotencyKey: 'k-0000001', status: 'PENDING' as const, grantId: 'g', createdAt: '2026-12-03T00:00:00Z' };
+      await repo.putOperation(op);
+      expect((await repo.findOperation(T1, 'k-0000001'))?.status).toBe('PENDING');
+      expect(await repo.findOperation(T2, 'k-0000001')).toBeNull();
+      await repo.putOperation({ ...op, status: 'COMMITTED', result: { a: 1 } });
+      expect((await repo.findOperation(T1, 'k-0000001'))?.result).toEqual({ a: 1 });
+    });
+
+    it('成果物: テナント分離(他テナントの ID・ファイルでは取得できない)', async () => {
+      await repo.putArtifact(art(T1, `a1-${run}`, `file-${run}`));
+      expect((await repo.getArtifact(T1, `a1-${run}`))?.title).toBe(`a1-${run}`);
+      expect(await repo.getArtifact(T2, `a1-${run}`)).toBeNull();
+      expect((await repo.findArtifactByFile(T1, `file-${run}`))?.artifactId).toBe(`a1-${run}`);
+      expect(await repo.findArtifactByFile(T2, `file-${run}`)).toBeNull();
+      expect((await repo.listArtifacts(T1)).length).toBe(1);
+      expect(await repo.listArtifacts(T2)).toEqual([]);
+    });
+
+    it('月次使用量: 順に加算、期間・テナントごとに独立、並行加算で取りこぼさない', async () => {
+      expect(await repo.incrementUsage(T1, '2026-12')).toBe(1);
+      expect(await repo.incrementUsage(T1, '2026-12')).toBe(2);
+      expect(await repo.incrementUsage(T1, '2027-01')).toBe(1);
+      expect(await repo.incrementUsage(T2, '2026-12')).toBe(1);
+      const res = await Promise.all(Array.from({ length: 10 }, () => repo.incrementUsage(T2, '2026-12')));
+      expect([...res].sort((a, b) => a - b)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    });
+  });
+}
+
+contract('Memory', () => new MemoryRepository());
+
+const emulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+let fs: FirestoreRepository | undefined;
+contract('Firestore(エミュレータ)', () => (fs ??= FirestoreRepository.create({ projectId: 'demo-shigotoku-os' })), { skip: !emulator, close: () => fs?.close() ?? Promise.resolve() });

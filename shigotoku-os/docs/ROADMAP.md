@@ -34,3 +34,6 @@
 ## 進捗(2026-12-03)
 - Phase 1(読取・保存)・Phase 2(更新・競合検出・承認・文書状態)・AI Bridge Phase 0: ローカル/モックで実装・テスト済み(94 テスト)。
 - 次: 実 Drive での方式検証(ADR-OS-0009 追記の A/B)、GCP・ドメイン後に Firestore/KMS、Google ログイン + Drive 自動接続、OS 画面。
+
+## 追記(2026-12-03 夜)
+- 実 Drive 試験(直接/MCP/Bridge)完了。Firestore Repository + 契約テスト、KMS 暗号化インターフェース(Local/CloudKms)を実装。エミュレータ・実 KMS は未検証(環境待ち)。

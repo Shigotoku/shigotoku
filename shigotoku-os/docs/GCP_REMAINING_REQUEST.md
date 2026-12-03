@@ -1,4 +1,4 @@
-# GCP 残作業依頼書(2026-12-03)
+﻿# GCP 残作業依頼書(2026-12-03)
 
 実 Drive 試験を進める中で、ユーザー(管理者)側の操作が必要なもの、および本番化までに必要なものを整理する。Cursor 側では GCP の設定変更・DNS 変更・鍵の作成は行っていない。
 
@@ -6,8 +6,8 @@
 
 | # | 依頼 | 理由 | 状態 |
 |---|---|---|---|
-| 1 | この PC で次を実行し、`admin@shigotoku.com` でログインする: `gcloud auth application-default login --account=admin@shigotoku.com` | 現在の gcloud は `meditoku.jp@gmail.com`(別プロジェクト用)で、`drive-test-runtime` の impersonation 権限がない(トークン発行は拒否された)。ADC も未作成 | 未実施(ユーザー操作) |
-| 2 | 上記ログイン後「ADC を作った」と連絡 | 以降の試験(`npm run live:drive` / `live:mcp` / `live:bridge`)を実行するため | 未実施 |
+| 1 | この PC で次を実行し、`admin@shigotoku.com` でログインする: `gcloud auth application-default login --account=admin@shigotoku.com` | 現在の gcloud は `meditoku.jp@gmail.com`(別プロジェクト用)で、`drive-test-runtime` の impersonation 権限がない(トークン発行は拒否された)。ADC も未作成 | 実施済み(2026-12-03、ADC 作成を確認) |
+| 2 | (旧)ログイン後の連絡 | 以降の試験(`npm run live:drive` / `live:mcp` / `live:bridge`)を実行するため | 未実施 |
 
 補足: `gcloud auth application-default login` は本人の認証情報をこの PC のユーザーフォルダに保存する(鍵ファイルではない)。試験後に不要なら `gcloud auth application-default revoke` で削除できる。
 
@@ -34,3 +34,11 @@
 ## 4. 禁止事項の遵守状況
 
 秘密鍵の作成: なし / GCP 設定変更: なし / DNS 変更: なし / 本番デプロイ: なし / 既存製品の変更: なし / main への反映: なし(今回の変更はローカル作業ツリーのみ)。
+
+
+## 5. Firestore エミュレータ試験のための環境(2026-12-03 追記)
+`FirestoreRepository` と契約テストは実装済みだが、この PC に Java(JRE 21 以上)と firebase-tools(または gcloud の cloud-firestore-emulator コンポーネント)がなく、エミュレータ試験は未実行(6 件スキップ)。
+- 依頼: JRE のインストールと、`gcloud components install cloud-firestore-emulator beta` または `npm i -g firebase-tools` の許可。
+- 実行方法(導入後): エミュレータ起動 → `FIRESTORE_EMULATOR_HOST=localhost:8080 npx vitest run apps/server/src/repository.contract.test.ts`
+- GCP 側(承認後): Firestore(東京・Native モード)作成、`os-api-runtime` / `mcp-runtime` への最小権限(datastore.user)、複合索引は現状不要(単一フィールド照会のみ)。
+- KMS: 鍵リング(東京)・鍵の作成、`os-api-runtime` への `cloudkms.cryptoKeyEncrypterDecrypter`(当該鍵のみ)。作成後に `CloudKmsKeyProvider` へ実クライアントを注入して検証する。
