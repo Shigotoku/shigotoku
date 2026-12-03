@@ -53,3 +53,5 @@ pm install 後、型チェック合格、テスト 7 ファイル / 113 合格�
 - ADC を admin@shigotoku.com で設定後、**実 Drive 試験**を実行: live:drive 18 PASS / 0 FAIL / 1 SKIP(B8e 人手再現)、live:mcp 10 PASS / 0 FAIL / 1 SKIP(C9 実クライアント)、live:bridge 10 PASS / 0 FAIL / 1 SKIP(D10 実 Cursor CLI)。結果は 04_TestResults に保存済み。
 - 注意: live:mcp は SDK による**模擬クライアント**で、実 ChatGPT / 実 Cursor の接続は未確認。live:bridge の実行は Mock。
 - 未実施: 実 Cursor からの MCP 接続(serve モード)、実 ChatGPT 接続(外部 HTTPS 要)、Firestore Emulator 試験、KMS 実環境、請求先上限緩和の確認(GCP 側)。
+
+- 実 Cursor からの MCP 接続試験(Phase 4)を実施し全 PASS(MCP_REAL_CONNECTION_REPORT §6)。ポートは 8788 を使うこと(8787 は Cursor の OAuth 戻りと衝突)。実 ChatGPT 接続は未。

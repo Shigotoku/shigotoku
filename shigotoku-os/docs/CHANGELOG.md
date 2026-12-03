@@ -28,3 +28,5 @@
 - 実 Drive 接続(ADC + impersonation、検証専用)、live 試験スクリプト、AI Bridge 同時取得の二重実行バグ修正、FirestoreRepository(エミュレータ契約テスト付き・未実行)、KeyProvider(Local/CloudKms)。テスト 113 件 + 6 スキップ。
 
 - 2026-12-04: 新PCで再開。実 Drive 試験(live:drive 18/live:mcp 10/live:bridge 10 PASS、各 1 SKIP)を実施し 04_TestResults に保存。コード変更なし(ドキュメントのみ)。
+
+- 2026-12-04: 実 Cursor から MCP 接続試験(全 PASS)。ドキュメントのみ変更。

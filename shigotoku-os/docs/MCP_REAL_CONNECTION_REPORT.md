@@ -30,3 +30,26 @@ pm run live:mcp:serve: ローカル常駐。実 Cursor を手動接続するた�
 - サーバー起動(検証専用・実 Drive・dev login): `npm run live:mcp:serve` → `http://localhost:8787/mcp`。起動確認は済み(起動ログ確認後、停止済み。常時起動はしない)。
 - 手順: (1) 起動する (2) ブラウザで `http://localhost:8787/dev/login?user=u1` を開く (3) Cursor の MCP 設定に `{"mcpServers":{"shigotoku-os-verify":{"url":"http://localhost:8787/mcp"}}}` を追加 (4) 認可画面で許可 (5) Cursor から search_documents / save_document(folder_id=02_Cursor) / read_document / update_document を実行。
 - 未実施の理由: Cursor 自身の MCP 設定変更と OAuth 同意はユーザー環境の操作であり、本セッションからは行っていない。
+
+## 6. 実 Cursor からの接続試験(2026-12-04 実施・全 PASS)
+
+実際の Cursor アプリを MCP クライアントとして、`live:mcp:serve` の検証サーバー(実 Drive・dev login)へ接続した。SDK による疑似クライアント(§2)とは別の試験。
+
+- 注意(落とし穴): Cursor は OAuth の戻り先受け取りにポート 8787 を使うため、MCP サーバーを 8787 で起動すると同意画面の POST が Cursor 側に届き `Not found.` になる。**`PORT=8788` で起動**し、Cursor 設定は `{"mcpServers":{"shigotoku-os-verify":{"url":"http://localhost:8788/mcp"}}}`(ユーザー設定 `~/.cursor/mcp.json`、Git 管理外)。
+- 手順: ブラウザで `http://localhost:8788/dev/login?user=u1` → Cursor から認証開始 → 同意画面で許可。
+
+| 項目 | 結果 |
+|---|---|
+| OAuth 認証(同意→トークン) | PASS |
+| ツール一覧(6 ツール) | PASS |
+| search_documents | PASS |
+| read_document(既存テストファイル) | PASS |
+| save_document(02_Cursor) | PASS |
+| get_document_info | PASS |
+| update_document(最新版) | PASS |
+| 古い版からの更新 → 改訂版作成(元は無変更) | PASS |
+| 範囲外(共有ドライブ直下)の読取 | NOT_FOUND で拒否(PASS) |
+| 管理対象外ファイルの更新 | FORBIDDEN で拒否(PASS) |
+
+- 結果の要約を 04_TestResults に保存済み(`RealCursor_MCP_Result_20261204.md`)。
+- 未実施: 実 ChatGPT 接続(外部から到達できる HTTPS が必要。トンネルは別途承認)。
