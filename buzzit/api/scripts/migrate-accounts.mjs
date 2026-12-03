@@ -11,6 +11,10 @@ import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 const PROJECT = 'shigotoku-prod';
+if (!process.argv.includes('--legacy-project-confirmed')) {
+  console.error('このスクリプトは旧プロジェクト shigotoku-prod を対象にします。独立移行が完了するまで実行しないでください（実行する場合のみ --legacy-project-confirmed を付与）。');
+  process.exit(1);
+}
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const deployDir = join(scriptDir, '..', '..', '..', 'deploy');
 

@@ -39,7 +39,8 @@ import {
 } from '../lib/api';
 import { uploadMediaToGcp } from '../services/mediaUpload';
 import { MAX_IMAGE_BYTES } from '../types/media';
-import EmptyState from '../components/EmptyState';
+import EmptyState from '../components/EmptyState';
+import { AuthImg } from '../components/AuthMedia';
 
 /** ISO → datetime-local 用（ローカル時刻） */
 function toLocalInput(iso?: string): string {
@@ -126,7 +127,7 @@ function ImageCell({
       />
       {url ? (
         <>
-          <img src={url} alt="" className="h-full w-full object-cover" />
+          <AuthImg src={url} alt="" className="h-full w-full object-cover" />
           <button
             type="button"
             title="画像を外す"
@@ -780,7 +781,7 @@ export default function XSeriesPage() {
                             onError={setMessage}
                           />
                         ) : item.imageUrl ? (
-                          <img src={item.imageUrl} alt="" className="h-12 w-16 rounded object-cover" />
+                          <AuthImg src={item.imageUrl} alt="" className="h-12 w-16 rounded object-cover" />
                         ) : null}
                       </td>
                       <td className={cell}>

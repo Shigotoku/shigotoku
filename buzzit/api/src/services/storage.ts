@@ -1,7 +1,6 @@
 import { randomUUID } from 'crypto';
-import { getStorage } from 'firebase-admin/storage';
-
-const BUCKET_NAME = process.env.STORAGE_BUCKET ?? `${process.env.GCLOUD_PROJECT}.firebasestorage.app`;
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from './repurpose';
+import { getBucket, privateMediaUrl, registerAsset, type AssetOwner } from './mediaAssets';
 
 function safeFileName(fileName: string): string {
   const dot = fileName.lastIndexOf('.');
@@ -16,40 +15,55 @@ function buildStoragePath(fileName: string): string {
   return `uploads/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${safeFileName(fileName)}`;
 }
 
+/**
+ * バッファを非公開バケットへ保存し、資産台帳に登録する。
+ * `publicUrl` は後方互換のキー名で、値は「非公開メディアURL」（/api/media/a/{assetId}、要認証）。
+ * 外部サービスへ渡す際は publish 直前に resolveMediaForExternal が期限付き公開URLへ変換する。
+ */
 export async function uploadBufferToGcp(
   buffer: Buffer,
   fileName: string,
   contentType: string,
-): Promise<{ storagePath: string; publicUrl: string }> {
+  owner: AssetOwner,
+): Promise<{ storagePath: string; publicUrl: string; mediaUrl: string; assetId: string }> {
   const storagePath = buildStoragePath(fileName);
-  const bucket = getStorage().bucket(BUCKET_NAME);
-  const file = bucket.file(storagePath);
-
-  await file.save(buffer, {
+  await getBucket().file(storagePath).save(buffer, {
     contentType,
     resumable: false,
-    metadata: { cacheControl: 'public, max-age=31536000' },
+    metadata: { cacheControl: 'private, no-store' },
   });
-
-  const publicUrl = `https://storage.googleapis.com/${bucket.name}/${storagePath}`;
-  return { storagePath, publicUrl };
+  const asset = await registerAsset({ ...owner, storagePath, contentType, declaredSize: buffer.length });
+  const mediaUrl = privateMediaUrl(asset.id);
+  return { storagePath, publicUrl: mediaUrl, mediaUrl, assetId: asset.id };
 }
 
-export async function createSignedUploadUrl(fileName: string, contentType: string) {
-  const safeName = safeFileName(fileName);
-  const storagePath = `uploads/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${safeName}`;
+/**
+ * 署名付きアップロードURL（15分・対象オブジェクト固定・Content-Type 固定・サイズ上限つき）。
+ * クライアントは uploadHeaders をそのまま付けて PUT する。ブラウザから直接 PUT する場合は
+ * バケットの CORS（必要オリジン・PUT・上記ヘッダーのみ）が必要。
+ */
+export async function createSignedUploadUrl(fileName: string, contentType: string, owner: AssetOwner) {
+  const storagePath = buildStoragePath(fileName);
+  const maxBytes = contentType.startsWith('video/') ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+  const lengthRange = `0,${maxBytes}`;
 
-  const bucket = getStorage().bucket(BUCKET_NAME);
-  const file = bucket.file(storagePath);
-
+  const file = getBucket().file(storagePath);
   const [uploadUrl] = await file.getSignedUrl({
     version: 'v4',
     action: 'write',
     expires: Date.now() + 15 * 60 * 1000,
     contentType,
+    extensionHeaders: { 'x-goog-content-length-range': lengthRange },
   });
 
-  const publicUrl = `https://storage.googleapis.com/${bucket.name}/${storagePath}`;
-
-  return { uploadUrl, storagePath, publicUrl };
+  const asset = await registerAsset({ ...owner, storagePath, contentType });
+  const mediaUrl = privateMediaUrl(asset.id);
+  return {
+    uploadUrl,
+    storagePath,
+    publicUrl: mediaUrl,
+    mediaUrl,
+    assetId: asset.id,
+    uploadHeaders: { 'Content-Type': contentType, 'x-goog-content-length-range': lengthRange },
+  };
 }

@@ -249,7 +249,7 @@ export async function createStoreInvitation(params: {
   });
   await batch.commit();
 
-  const appOrigin = process.env.BUZZIT_APP_ORIGIN ?? 'https://shigotoku-buzzit-app.web.app';
+  const appOrigin = process.env.BUZZIT_APP_ORIGIN ?? 'https://shigotoku-buzzit-prod.web.app';
   return { token, inviteUrl: `${appOrigin}/invite/${token}` };
 }
 

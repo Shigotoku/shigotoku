@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /** LINE Messaging API — 配信・通知（店舗のチャネルトークン使用） */
 
 export async function sendLinePush(
@@ -9,7 +10,7 @@ export async function sendLinePush(
     return { success: false, message: 'LINE Channel Access Token 未設定' };
   }
 
-  const res = await fetch('https://api.line.me/v2/bot/message/push', {
+  const res = await effectFetch('line', 'line.push', 'https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -37,7 +38,7 @@ export async function sendLineBroadcast(
     return { success: false, message: 'LINE Channel Access Token 未設定' };
   }
 
-  const res = await fetch('https://api.line.me/v2/bot/message/broadcast', {
+  const res = await effectFetch('line', 'line.broadcast', 'https://api.line.me/v2/bot/message/broadcast', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -65,7 +66,7 @@ export async function sendLineNarrowcast(
   if (!channelAccessToken) {
     return { success: false, message: 'LINE Channel Access Token 未設定' };
   }
-  const res = await fetch('https://api.line.me/v2/bot/message/narrowcast', {
+  const res = await effectFetch('line', 'line.narrowcast', 'https://api.line.me/v2/bot/message/narrowcast', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -94,7 +95,7 @@ export async function createLineAudienceGroup(
   userIds: string[],
 ): Promise<{ success: boolean; audienceGroupId?: number; message: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch('https://api.line.me/v2/bot/audienceGroup/upload', {
+  const res = await effectFetch('line', 'line.audience', 'https://api.line.me/v2/bot/audienceGroup/upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${channelAccessToken}` },
     body: JSON.stringify({
@@ -117,7 +118,7 @@ export async function getLineFollowerInsight(
   date: string,
 ): Promise<{ success: boolean; followers?: number; targetedReaches?: number; message?: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch(`https://api.line.me/v2/bot/insight/followers?date=${date}`, {
+  const res = await effectFetch('read', 'line.insight.followers', `https://api.line.me/v2/bot/insight/followers?date=${date}`, {
     headers: { Authorization: `Bearer ${channelAccessToken}` },
   });
   if (!res.ok) return { success: false, message: 'insight followers failed' };
@@ -130,7 +131,7 @@ export async function getLineDemographicInsight(
   channelAccessToken: string,
 ): Promise<{ success: boolean; available?: boolean; data?: unknown; message?: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch('https://api.line.me/v2/bot/insight/demographic', {
+  const res = await effectFetch('read', 'line.insight.demographic', 'https://api.line.me/v2/bot/insight/demographic', {
     headers: { Authorization: `Bearer ${channelAccessToken}` },
   });
   if (!res.ok) return { success: false, message: 'insight demographic failed' };
@@ -148,7 +149,7 @@ export async function createLineRichMenu(
   },
 ): Promise<{ success: boolean; richMenuId?: string; message: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch('https://api.line.me/v2/bot/richmenu', {
+  const res = await effectFetch('line', 'line.richmenu.create', 'https://api.line.me/v2/bot/richmenu', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${channelAccessToken}` },
     body: JSON.stringify({
@@ -179,7 +180,7 @@ export async function sendLineMulticast(
   if (!userIds.length) {
     return { success: false, message: '配信対象が0件です' };
   }
-  const res = await fetch('https://api.line.me/v2/bot/message/multicast', {
+  const res = await effectFetch('line', 'line.multicast', 'https://api.line.me/v2/bot/message/multicast', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -212,7 +213,7 @@ export async function getLineProfile(
   message?: string;
 }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, {
+  const res = await effectFetch('read', 'line.profile', `https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, {
     headers: { Authorization: `Bearer ${channelAccessToken}` },
   });
   if (!res.ok) {
@@ -239,7 +240,7 @@ export async function uploadRichMenuImage(
   contentType = 'image/png',
 ): Promise<{ success: boolean; message: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
+  const res = await effectFetch('line', 'line.richmenu.image', `https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
     method: 'POST',
     headers: {
       'Content-Type': contentType,
@@ -260,7 +261,7 @@ export async function linkRichMenuToUser(
   richMenuId: string,
 ): Promise<{ success: boolean; message: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch(
+  const res = await effectFetch('line', 'line.richmenu.link', 
     `https://api.line.me/v2/bot/user/${encodeURIComponent(lineUserId)}/richmenu/${richMenuId}`,
     {
       method: 'POST',
@@ -279,7 +280,7 @@ export async function setDefaultRichMenu(
   richMenuId: string,
 ): Promise<{ success: boolean; message: string }> {
   if (!channelAccessToken) return { success: false, message: 'LINE Channel Access Token 未設定' };
-  const res = await fetch(`https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`, {
+  const res = await effectFetch('line', 'line.richmenu.default', `https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${channelAccessToken}` },
   });

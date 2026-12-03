@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * 決済プロバイダ抽象化 — Stripe / PAY.JP どちらでも接続可能にする
  */
@@ -38,7 +39,7 @@ async function createStripeCustomer(input: PaymentCustomerInput): Promise<Paymen
     params.set(`metadata[${k}]`, v);
   }
 
-  const res = await fetch('https://api.stripe.com/v1/customers', {
+  const res = await effectFetch('billing', 'billing.stripe.customer', 'https://api.stripe.com/v1/customers', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${key}`,
@@ -60,7 +61,7 @@ async function createPayjpCustomer(input: PaymentCustomerInput): Promise<Payment
   const key = process.env.PAYJP_SECRET_KEY;
   if (!key) throw new Error('PAYJP_SECRET_KEY が未設定です');
 
-  const res = await fetch('https://api.pay.jp/v1/customers', {
+  const res = await effectFetch('billing', 'billing.payjp.customer', 'https://api.pay.jp/v1/customers', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${key}`,

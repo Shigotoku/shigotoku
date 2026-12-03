@@ -5,6 +5,7 @@ import {
   type RawFile,
   type ReadOnlyStorage,
   type ReadResult,
+  type WritableStorage,
 } from './types.ts';
 
 const FOLDER = 'application/vnd.google-apps.folder';
@@ -34,8 +35,8 @@ export interface ScopedOptions {
  * - 範囲外・存在しない・権限なしは、区別せず NOT_FOUND として返す(存在の有無を漏らさない)。
  */
 export class ScopedReadOnlyStorage implements ReadOnlyStorage {
-  private readonly client: DriveClient;
-  private readonly rootId: string;
+  protected readonly client: DriveClient;
+  protected readonly rootId: string;
   private readonly ttl: number;
   private readonly maxDepth: number;
   private readonly maxFolders: number;
@@ -109,7 +110,7 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
   }
 
   /** file がルート配下にあるか(祖先をたどって確認)。毎回検証し、結果を長期キャッシュしない */
-  private async isInScope(file: RawFile): Promise<boolean> {
+  protected async isInScope(file: RawFile): Promise<boolean> {
     if (file.id === this.rootId) return false; // ルート自身は読み取り対象外
     const visited = new Set<string>([file.id]);
     let frontier: string[] = file.parents ?? [];
@@ -153,6 +154,83 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
   }
 }
 
+const ALLOWED_WRITE_MIME = new Set(['text/markdown', 'text/plain', 'application/json', 'text/csv']);
+const MAX_WRITE_CHARS = 1_000_000;
+
+/** 保存名の検証。パス区切り・制御文字・予約名・過長を拒否する */
+export function validateFileName(name: string): string {
+  const n = name.trim();
+  // eslint-disable-next-line no-control-regex
+  if (!n || n.length > 200 || n === '.' || n === '..' || /[\\/\u0000-\u001f\u007f]/.test(n)) {
+    throw new StorageError('INVALID', 'ファイル名が不正です(空、200 文字超、スラッシュ・制御文字は不可)');
+  }
+  return n;
+}
+
+/**
+ * 範囲固定 + 新規作成のみ可能なストレージ。更新・削除・共有変更は提供しない。
+ * 保存先は「ルート配下のフォルダ」に限る。
+ */
+export class ScopedStorage extends ScopedReadOnlyStorage implements WritableStorage {
+  async create(input: { name: string; content: string; mimeType: string; parentId?: string }): Promise<ItemMeta> {
+    if (!this.client.createTextFile) throw new StorageError('UNSUPPORTED', 'この保存先は書込に対応していません');
+    const name = validateFileName(input.name);
+    if (!ALLOWED_WRITE_MIME.has(input.mimeType)) {
+      throw new StorageError('INVALID', `保存できる形式は ${[...ALLOWED_WRITE_MIME].join(', ')} です`);
+    }
+    if (input.content.length > MAX_WRITE_CHARS) throw new StorageError('INVALID', '内容が大きすぎます(上限 100 万文字)');
+
+    let parentId = this.rootId;
+    if (input.parentId && input.parentId !== this.rootId) {
+      const parent = await this.client.getFile(input.parentId);
+      if (!parent || parent.trashed || parent.mimeType !== FOLDER || !(await this.isInScope(parent))) {
+        throw notFound(); // 範囲外・存在しない・フォルダでない、は区別しない
+      }
+      parentId = parent.id;
+    }
+    const created = await this.client.createTextFile(parentId, name, input.mimeType, input.content);
+    return toMeta(created);
+  }
+
+  async stat(id: string): Promise<ItemMeta> {
+    const file = await this.client.getFile(id);
+    if (!file || file.trashed || !(await this.isInScope(file))) throw notFound();
+    return toMeta(file);
+  }
+
+  /**
+   * 範囲内のテキストファイルを、期待するバージョンのときだけ置き換える。
+   * 同一プロセス内ではファイルごとに直列化する。Drive には条件付き更新が無いため、
+   * 確認と書込の間に別の経路(他インスタンス・Drive 上の直接編集)が割り込む余地は残る(ADR-OS-0014)。
+   */
+  async update(id: string, content: string, expectedVersion: string): Promise<ItemMeta> {
+    if (!this.client.updateTextFile) throw new StorageError('UNSUPPORTED', 'この保存先は更新に対応していません');
+    if (content.length > MAX_WRITE_CHARS) throw new StorageError('INVALID', '内容が大きすぎます(上限 100 万文字)');
+    return withFileLock(id, async () => {
+      const file = await this.client.getFile(id);
+      if (!file || file.trashed || !(await this.isInScope(file))) throw notFound();
+      if (!ALLOWED_WRITE_MIME.has(file.mimeType)) throw new StorageError('UNSUPPORTED', 'この形式のファイルは更新できません');
+      if (!file.version || file.version !== expectedVersion) {
+        throw new StorageError('CONFLICT', 'ファイルが他で更新されています(バージョンが一致しません)');
+      }
+      return toMeta(await this.client.updateTextFile!(id, content));
+    });
+  }
+}
+
+const locks = new Map<string, Promise<unknown>>();
+async function withFileLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const prev = locks.get(id) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => undefined);
+  locks.set(id, tail);
+  try {
+    return await run;
+  } finally {
+    if (locks.get(id) === tail) locks.delete(id);
+  }
+}
+
 function notFound(): StorageError {
   return new StorageError('NOT_FOUND', '指定された資料が見つかりません(存在しない、または参照できない範囲です)');
 }
@@ -175,3 +253,4 @@ function toMeta(f: RawFile): ItemMeta {
     url: f.webViewLink,
   };
 }
+

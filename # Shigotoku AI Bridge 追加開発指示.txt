@@ -1,0 +1,113 @@
+# Shigotoku AI Bridge 追加開発指示
+
+Shigotoku OSおよびMCPの共通基盤に、複数AI間で作業依頼・成果物・レビュー結果を受け渡す機能を追加してください。
+
+## 目的
+
+ChatGPTとCursorの間で、人間が指示書や報告書を毎回コピー＆ペーストする作業をなくす。
+
+将来的には開発業務だけでなく、営業資料作成、文書レビュー、業務マニュアル作成等にも利用できる汎用的なAI連携機能とする。
+
+## 基本構成
+
+- Shigotoku MCP
+- 共通作業キュー
+- Google Drive成果物管理
+- ローカル常駐エージェント
+- Cursor CLI連携
+- 作業状態管理
+- 完了通知
+- レビュー結果管理
+
+## MCPツール候補
+
+- create_job
+- list_jobs
+- get_job_status
+- get_job_result
+- submit_job_result
+- submit_review
+- request_revision
+- cancel_job
+
+既存のMCPツールと統合し、重複実装しない。
+
+## 作業状態
+
+- QUEUED
+- RUNNING
+- REVIEW_REQUIRED
+- REVISION_REQUIRED
+- APPROVAL_REQUIRED
+- COMPLETED
+- FAILED
+- CANCELLED
+
+## ローカルエージェント
+
+Windows・macOSに対応する。
+
+GCP側の作業キューを認証付きで確認し、許可された作業を取得する。
+
+Cursor公式CLIの非対話実行機能を調査し、利用可能な契約・認証・実行制限を確認する。
+
+作業対象リポジトリは人間が事前登録する。
+
+実装、テスト、結果の保存を行う。
+
+外部から任意のシェルコマンドを実行できる仕組みにはしない。
+
+## 自動化の段階
+
+Phase A：
+ChatGPTから作業依頼を登録し、Cursorから取得・実行・結果保存する。
+
+Phase B：
+ローカルエージェントが作業依頼を自動取得し、Cursor CLIを起動する。
+
+Phase C：
+ChatGPTから作業結果を取得し、レビュー・修正依頼を登録する。
+
+Phase D：
+対応するAI実行基盤を利用して、レビューと修正を自動反復する。
+
+現在のChatGPTのチャットをMCPだけで外部から自動起動できるとは仮定しない。
+
+ChatGPT Businessのワークスペースエージェント等の利用可否も調査する。
+
+別途生成AI APIを利用する方式はオプションとし、必須にしない。
+
+## 安全対策
+
+- 自動レビュー回数の上限
+- 実行時間の上限
+- 利用量・費用上限
+- 重複実行防止
+- 緊急停止
+- 実行履歴
+- テナント分離
+- リポジトリの許可リスト
+- 作業用ブランチの分離
+- 認証情報へのアクセス制限
+- 本番デプロイの自動実行禁止
+- IAM・DNS・課金設定の自動変更禁止
+- mainへの無断push禁止
+- ファイルの無断削除禁止
+
+## 今回の作業
+
+既存OS・MCPの要件定義書v2.0に本機能を統合する。
+
+以下の資料を作成する。
+
+- AI_BRIDGE_ARCHITECTURE.md
+- AI_BRIDGE_TOOL_SPEC.md
+- AI_BRIDGE_LOCAL_AGENT.md
+- AI_BRIDGE_TEST_PLAN.md
+- AI_BRIDGE_GCP_REQUEST.md
+
+既存のMCP・Google Drive連携を最優先とし、その基盤を再利用する。
+
+まずローカル実装とモックテストを行う。
+
+GCP設定変更や本番デプロイは実施せず、インフラ担当者への依頼書を提出する。

@@ -206,4 +206,4 @@ if (existsSync(iconForWeb)) {
   console.log('✓ clipit-icon.png -> dist/web/ (transparent, from web-assets)');
 }
 
-console.log('\nDone. Deploy: firebase deploy --project buzzit --config firebase.buzzit.json --only hosting:shigotoku-web');
+console.log('\nDone. Deploy: firebase deploy --project web --config firebase.web.json --only hosting:shigotoku-web');

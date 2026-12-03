@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CopyPlus, Download, ExternalLink, Eye, FileUp, PencilLine, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
-import { fetchInsightsPosts, importMetricsCsv, saveManualMetrics, syncInsights, type PostInsight, type ScheduledJob } from '../lib/api';
+import { fetchInsightsPosts, importMetricsCsv, saveManualMetrics, syncInsights, type PostInsight, type ScheduledJob } from '../lib/api';
+import { AuthImg } from './AuthMedia';
 
 const INSIGHT_PLATFORMS = new Set(['x', 'instagram', 'facebook-threads']);
 const PAGE_SIZE = 30;
@@ -528,7 +529,7 @@ export default function PostHistoryPanel({
                   )}
                   <p className="whitespace-pre-wrap text-neutral-800">{body}</p>
                   {job.mediaUrls?.[0] && !/\.(mp4|mov|webm)(\?|$)/i.test(job.mediaUrls[0]) && (
-                    <img src={job.mediaUrls[0]} alt="" className="max-h-40 rounded border border-neutral-200" />
+                    <AuthImg src={job.mediaUrls[0]} alt="" className="max-h-40 rounded border border-neutral-200" />
                   )}
                   {job.errorMessage && <p className="text-red-700">{job.errorMessage}</p>}
                   {ins ? (

@@ -14,14 +14,17 @@ import {
   type UserCredential,
 } from 'firebase/auth';
 
-/** shigotoku-prod Web アプリ（公開設定。deploy/build.config.mjs と同一） */
+/**
+ * shigotoku-buzzit-prod Web アプリ（公開設定のうち固定できるもの。deploy/build.config.mjs と同一）。
+ * API キーはビルド時の VITE_FIREBASE_API_KEY で注入する（未設定なら Firebase は未設定扱いになる）。
+ */
 const PROD_FIREBASE = {
-  apiKey: 'AIzaSyAMxl7Co5d5Kj52qt_Gh716Tob80f3qUTE',
-  authDomain: 'shigotoku-prod.firebaseapp.com',
-  projectId: 'shigotoku-prod',
-  storageBucket: 'shigotoku-prod.firebasestorage.app',
-  messagingSenderId: '750163975008',
-  appId: '1:750163975008:web:d494d629951bfb05311c05',
+  apiKey: '',
+  authDomain: 'shigotoku-buzzit-prod.firebaseapp.com',
+  projectId: 'shigotoku-buzzit-prod',
+  storageBucket: 'shigotoku-buzzit-prod.firebasestorage.app',
+  messagingSenderId: '194095220768',
+  appId: '1:194095220768:web:51d367e6724d17b54f1445',
 } as const;
 
 const firebaseConfig = {

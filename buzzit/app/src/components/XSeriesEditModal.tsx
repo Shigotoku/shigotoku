@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { updateXSeriesItem, type XSeriesItem } from '../lib/api';
-import { composeTweetText, tweetCharCount } from '../lib/xSeriesCompose';
+import { composeTweetText, tweetCharCount } from '../lib/xSeriesCompose';
+import { AuthImg } from './AuthMedia';
 
 type Props = {
   open: boolean;
@@ -78,7 +79,7 @@ export default function XSeriesEditModal({ open, seriesId, item, onClose, onSave
             </p>
             <p className="mt-2 whitespace-pre-wrap text-sm">{preview}</p>
             {imageUrl && (
-              <img src={imageUrl} alt={imageAlt || ''} className="mt-2 max-h-32 rounded-lg border object-cover" />
+              <AuthImg src={imageUrl} alt={imageAlt || ''} className="mt-2 max-h-32 rounded-lg border object-cover" />
             )}
           </div>
         </div>

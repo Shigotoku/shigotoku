@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, X, Film } from 'lucide-react';
 import { uploadMediaToGcp } from '../services/mediaUpload';
-import { ACCEPTED_MEDIA_TYPES, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, type MediaKind } from '../types/media';
+import { ACCEPTED_MEDIA_TYPES, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, type MediaKind } from '../types/media';
+import { AuthImg } from './AuthMedia';
 
 const isVideoUrl = (u: string) => /\.(mp4|mov|webm)(\?|$)/i.test(u);
 
@@ -115,7 +116,7 @@ export default function JobMetaFields({
                   <Film className="h-6 w-6" />
                 </a>
               ) : (
-                <img src={u} alt="" className="h-full w-full object-cover" />
+                <AuthImg src={u} alt="" className="h-full w-full object-cover" />
               )}
               <button
                 type="button"

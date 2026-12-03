@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * Meta Graph API — Instagram / Facebook Page / Threads 投稿
  * 各店舗の OAuth トークン（BYO）を使用
@@ -26,7 +27,7 @@ async function graphPost(
   token: string,
   body: Record<string, unknown>,
 ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }> {
-  const res = await fetch(`${GRAPH}${path}`, {
+  const res = await effectFetch('publish', 'meta.graph.post', `${GRAPH}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...body, access_token: token }),
@@ -40,7 +41,7 @@ async function graphPost(
 
 async function graphGet<T>(path: string, token: string): Promise<T | null> {
   const url = `${GRAPH}${path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`;
-  const res = await fetch(url);
+  const res = await effectFetch('read', 'meta.graph.get', url);
   if (!res.ok) return null;
   return res.json() as Promise<T>;
 }
@@ -60,7 +61,7 @@ export async function exchangeMetaCode(
     code,
   });
 
-  const res = await fetch(`${GRAPH}/oauth/access_token?${params}`);
+  const res = await effectFetch('read', 'oauth.meta.exchange', `${GRAPH}/oauth/access_token?${params}`);
   if (!res.ok) return null;
   const data = (await res.json()) as { access_token?: string; expires_in?: number };
   if (!data.access_token) return null;
@@ -93,7 +94,7 @@ async function waitContainerReady(containerId: string, token: string): Promise<s
   for (let i = 0; i < 10; i++) {
     const url = `https://graph.facebook.com/v21.0/${containerId}?fields=status_code&access_token=${encodeURIComponent(token)}`;
     try {
-      const res = await fetch(url);
+      const res = await effectFetch('publish', 'meta.container.poll', url);
       const data = (await res.json()) as { status_code?: string };
       if (data.status_code === 'FINISHED') return null;
       if (data.status_code === 'ERROR' || data.status_code === 'EXPIRED') return `動画の処理に失敗しました (${data.status_code})`;

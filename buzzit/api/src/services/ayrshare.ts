@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 const AYRSHARE_BASE = 'https://app.ayrshare.com/api';
 
 const PLATFORM_MAP: Record<string, string> = {
@@ -48,7 +49,7 @@ export async function scheduleWithAyrshare(
     };
     if (profileKey) headers['Profile-Key'] = profileKey;
 
-    const res = await fetch(`${AYRSHARE_BASE}/post`, {
+    const res = await effectFetch('publish', 'ayrshare.post', `${AYRSHARE_BASE}/post`, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
@@ -84,7 +85,7 @@ export async function getAyrshareProfiles(): Promise<Array<{ name: string; conne
   }
 
   try {
-    const res = await fetch(`${AYRSHARE_BASE}/profiles`, {
+    const res = await effectFetch('read', 'ayrshare.profiles', `${AYRSHARE_BASE}/profiles`, {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
     if (!res.ok) throw new Error('profiles fetch failed');

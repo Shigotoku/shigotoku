@@ -33,6 +33,33 @@ export class MemoryDriveClient implements DriveClient {
       .map(stripContent);
   }
 
+  private seq = 0;
+
+  async createTextFile(parentId: string, name: string, mimeType: string, content: string): Promise<RawFile> {
+    const id = `mem-${++this.seq}-${Date.now()}`;
+    const node: MemoryNode = { id, name, mimeType, parents: [parentId], content, modifiedTime: new Date().toISOString(), version: '1' };
+    this.nodes.set(id, node);
+    return stripContent(node);
+  }
+
+  async updateTextFile(id: string, content: string): Promise<RawFile> {
+    const n = this.nodes.get(id);
+    if (!n) throw new StorageError('NOT_FOUND', 'not found');
+    n.content = content;
+    n.version = String(Number(n.version ?? '1') + 1);
+    n.modifiedTime = new Date().toISOString();
+    return stripContent(n);
+  }
+
+  /** 試験用: Drive 上で人が直接編集した状況を再現する */
+  simulateDirectEdit(id: string, content: string): void {
+    const n = this.nodes.get(id);
+    if (!n) throw new Error('no such node');
+    n.content = content;
+    n.version = String(Number(n.version ?? '1') + 1);
+    n.modifiedTime = new Date().toISOString();
+  }
+
   async exportText(id: string, mimeType: string): Promise<string> {
     const n = this.nodes.get(id);
     if (!n) throw new StorageError('NOT_FOUND', 'not found');

@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * Buffer 経由で X に投稿する(Buffer の個人用 API キー・無料プランで利用可)。
  * BuzzIt が投稿時刻に Buffer へ「約2分後に公開」で渡す方式なので、
@@ -19,7 +20,7 @@ export function bufferConnected(settings: { bufferApiKey?: string; bufferChannel
 }
 
 async function gql<T>(apiKey: string, query: string): Promise<T> {
-  const res = await fetch(ENDPOINT, {
+  const res = await effectFetch('publish', 'buffer.post', ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ query }),

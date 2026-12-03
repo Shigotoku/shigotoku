@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * SNS解析レポート PDF（日本語フォント対応）
  */
@@ -19,7 +20,7 @@ let cachedFont: Buffer | null = null;
 
 async function loadJapaneseFont(): Promise<Buffer> {
   if (cachedFont) return cachedFont;
-  const res = await fetch(NOTO_FONT_URL);
+  const res = await effectFetch('read', 'asset.font', NOTO_FONT_URL);
   if (!res.ok) throw new Error('日本語フォントの取得に失敗しました');
   cachedFont = Buffer.from(await res.arrayBuffer());
   return cachedFont;

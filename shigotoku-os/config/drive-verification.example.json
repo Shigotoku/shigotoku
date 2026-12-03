@@ -1,0 +1,9 @@
+{
+  "_comment": "実 Drive 検証用の設定(秘密情報ではない ID のみ)。config/drive-verification.local.json にコピーして値を入れる。",
+  "sharedDriveId": "<共有ドライブ ID>",
+  "rootFolderId": "<検証フォルダ ID>",
+  "folders": { "chatgpt": "<01_ChatGPT>", "cursor": "<02_Cursor>", "shared": "<03_Shared>", "testResults": "<04_TestResults>" },
+  "existingTestFileId": "<作成済みテストファイル ID>",
+  "impersonateServiceAccount": "drive-test-runtime@shigotoku-os-prod.iam.gserviceaccount.com",
+  "scopes": ["https://www.googleapis.com/auth/drive"]
+}

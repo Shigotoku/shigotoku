@@ -241,6 +241,8 @@ import {
   LINE_PRICE_PER_MSG,
 } from './services/lineCostEstimate.js';
 import { requireAuth, type AuthedRequest } from './middleware/auth';
+import { EffectBlockedError, readEffectConfig } from './config/effects';
+import { mediaManageRouter, mediaServeRouter } from './routes/media';
 import { requireAdmin, isAdminUid } from './middleware/admin';
 import {
   setupAccount,
@@ -266,7 +268,8 @@ import {
   BILLING_STATUS_LABELS,
   EXTRA_ACCOUNT_SEAT_MONTHLY,
 } from './services/billing';
-import { functionSecrets } from './config/secrets';
+import { API_SECRETS, secretsFor } from './config/secrets';
+import { FUNCTION_SERVICE_ACCOUNT } from './config/gcp';
 import { agentRouter } from './services/agentApi';
 import { extrasRouter } from './services/agentExtras';
 import { candidatesRouter } from './services/postCandidates';
@@ -294,11 +297,22 @@ api.use('/v1/metrics', extrasRouter);
 api.use('/v1/candidates', candidatesRouter);
 api.use('/v1/sns-rules', snsRulesRouter);
 api.use(oauthRouter);
+api.use('/media', mediaServeRouter);
+api.use('/v1/media', mediaManageRouter);
 
 api.get('/health', (_req, res) => {
+  const effects = readEffectConfig();
   res.json({
     ok: true,
     service: 'buzzit-api',
+    // 外部副作用ゲートの状態（値は真偽・モードのみ。秘密情報は含まない）
+    effects: {
+      publishMode: effects.mode,
+      env: effects.isProd ? 'prod' : 'non-prod',
+      externalRead: effects.readEnabled,
+      ai: effects.aiEnabled,
+      billing: effects.billingEnabled,
+    },
     features: ['gemini', 'firestore', 'slack', 'meta-oauth', 'publish-worker', 'auto-mode', 'utm-tracking', 'line-webhook', 'trends', 'ab-tests', 'insights'],
   });
 });
@@ -328,7 +342,7 @@ api.post('/v1/upload', requireAuth, rawUpload, async (req: AuthedRequest, res) =
       return;
     }
 
-    const result = await uploadBufferToGcp(buffer, fileName, contentType);
+    const result = await uploadBufferToGcp(buffer, fileName, contentType, { ownerUid: req.uid! });
     res.json(result);
   } catch (err) {
     console.error(err);
@@ -357,7 +371,7 @@ api.post('/v1/upload/signed-url', requireAuth, async (req: AuthedRequest, res) =
       res.status(400).json({ error: 'ファイルサイズが上限を超えています' });
       return;
     }
-    const result = await createSignedUploadUrl(fileName, contentType);
+    const result = await createSignedUploadUrl(fileName, contentType, { ownerUid: req.uid! });
     res.json(result);
   } catch (err) {
     console.error(err);
@@ -3568,15 +3582,24 @@ api.post('/v1/auth/bootstrap', requireAuth, async (req: AuthedRequest, res) => {
 app.use('/api', api);
 app.use(api);
 
+// 外部副作用ゲートによる拒否は 409 で明示する（その他は既存の挙動を維持）
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof EffectBlockedError) {
+    res.status(409).json({ error: '現在この操作は無効です（移行・検証中）', code: err.code, kind: err.kind, reason: err.reason });
+    return;
+  }
+  next(err);
+});
+
 const functionOptions = {
   region: 'asia-northeast1' as const,
   memory: '512MiB' as const,
   timeoutSeconds: 120,
   cors: true,
-  serviceAccount: 'firebase-adminsdk-fbsvc@shigotoku-prod.iam.gserviceaccount.com',
+  serviceAccount: FUNCTION_SERVICE_ACCOUNT,
 };
 
-export const buzzitApi = onRequest({ ...functionOptions, secrets: [...functionSecrets] }, app);
+export const buzzitApi = onRequest({ ...functionOptions, secrets: secretsFor(API_SECRETS) }, app);
 
 export {
   buzzitScheduler,

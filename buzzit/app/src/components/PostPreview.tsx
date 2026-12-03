@@ -1,5 +1,6 @@
 import { Heart, MessageCircle, Send, Bookmark } from 'lucide-react';
-import { getSnsNavPlatform, repurposePlatformToSnsId } from '../lib/snsPlatforms';
+import { getSnsNavPlatform, repurposePlatformToSnsId } from '../lib/snsPlatforms';
+import { AuthImg } from './AuthMedia';
 
 type PreviewPlatform = 'instagram' | 'x' | 'line' | 'reels' | 'carousel' | 'x_thread' | 'generic';
 
@@ -37,7 +38,7 @@ export default function PostPreview({ platform, content, imageUrl, label, classN
           <div className="px-3 py-3">
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-900">{content}</p>
             {imageUrl && (
-              <img src={imageUrl} alt="" className="mt-2 w-full rounded-lg border border-neutral-100 object-cover" />
+              <AuthImg src={imageUrl} alt="" className="mt-2 w-full rounded-lg border border-neutral-100 object-cover" />
             )}
           </div>
           <div className="flex gap-6 border-t border-neutral-100 px-3 py-2 text-neutral-400">
@@ -57,7 +58,7 @@ export default function PostPreview({ platform, content, imageUrl, label, classN
         <div className="overflow-hidden rounded-xl border border-neutral-200 bg-[#8de055] p-3 shadow-sm">
           <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-white px-3 py-2.5 shadow-sm">
             {imageUrl && (
-              <img src={imageUrl} alt="" className="mb-2 w-full rounded-lg object-cover" />
+              <AuthImg src={imageUrl} alt="" className="mb-2 w-full rounded-lg object-cover" />
             )}
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-900">{content}</p>
           </div>
@@ -80,7 +81,7 @@ export default function PostPreview({ platform, content, imageUrl, label, classN
           <span className="text-xs font-semibold text-white">{sns?.name ?? 'Instagram'}</span>
         </div>
         {imageUrl ? (
-          <img src={imageUrl} alt="" className="aspect-[4/5] w-full object-cover" />
+          <AuthImg src={imageUrl} alt="" className="aspect-[4/5] w-full object-cover" />
         ) : (
           <div
             className="flex aspect-[4/5] w-full items-center justify-center bg-neutral-100 text-xs text-neutral-400"

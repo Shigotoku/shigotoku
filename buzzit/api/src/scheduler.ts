@@ -10,7 +10,9 @@ import { processXSeriesSchedules } from './services/xSeries';
 import { sendLowStockAlertsIfNeeded } from './services/xSeriesExtras';
 import { getUserSettings, getAllUsersWithSlack } from './services/firestore';
 import { syncInsightsForEligibleUsers } from './services/insightsSync';
-import { functionSecrets } from './config/secrets';
+import { SCHEDULER_SECRETS, WEEKLY_REPORT_SECRETS, secretsFor } from './config/secrets';
+import { FUNCTION_SERVICE_ACCOUNT } from './config/gcp';
+import { isPublishLive, isReadEnabled } from './config/effects';
 
 if (!getApps().length) initializeApp();
 
@@ -19,10 +21,15 @@ export const buzzitScheduler = onSchedule(
     schedule: '0 7,12,20 * * *',
     timeZone: 'Asia/Tokyo',
     region: 'asia-northeast1',
-    serviceAccount: 'firebase-adminsdk-fbsvc@shigotoku-prod.iam.gserviceaccount.com',
-    secrets: [...functionSecrets],
+    serviceAccount: FUNCTION_SERVICE_ACCOUNT,
+    secrets: secretsFor(SCHEDULER_SECRETS),
   },
   async () => {
+    // 投稿停止中（off/dry/本番以外）は通知・自動予約生成・AI 呼び出しを一切行わない
+    if (!isPublishLive()) {
+      console.log('buzzitScheduler: skipped (publish mode is not live)');
+      return;
+    }
     const hour = new Date().getHours();
     let slot: 'morning' | 'noon' | 'evening' = 'morning';
     if (hour >= 11 && hour < 17) slot = 'noon';
@@ -57,18 +64,29 @@ export const buzzitPublishWorker = onSchedule(
     schedule: '*/5 * * * *',
     timeZone: 'Asia/Tokyo',
     region: 'asia-northeast1',
-    serviceAccount: 'firebase-adminsdk-fbsvc@shigotoku-prod.iam.gserviceaccount.com',
-    secrets: [...functionSecrets],
+    serviceAccount: FUNCTION_SERVICE_ACCOUNT,
+    secrets: secretsFor(SCHEDULER_SECRETS),
   },
   async () => {
-    const result = await processDueScheduledJobs();
-    const series = await processXSeriesSchedules();
-    // LINE ステップ配信も同じ5分ジョブで処理（Cloud Scheduler のジョブ数を減らす）
-    const line = await processDueStepProgress();
-    const richMenu = await processRichMenuSegmentSwitch();
-    // インサイト同期は毎時の最初の5分に、150人ずつ順番に(X はユーザー側の費用ガードで既定オフ)
+    // 投稿系（予約ジョブの claim・Xシリーズ・LINE配信）は live のときだけ。
+    // off/dry ではジョブの claim 処理も呼ばない（ステータスを processing に変えない）。
+    let result: unknown = 'skipped';
+    let series: unknown = 'skipped';
+    let line: unknown = 'skipped';
+    let richMenu: unknown = 'skipped';
+    if (isPublishLive()) {
+      result = await processDueScheduledJobs();
+      series = await processXSeriesSchedules();
+      // LINE ステップ配信も同じ5分ジョブで処理（Cloud Scheduler のジョブ数を減らす）
+      line = await processDueStepProgress();
+      richMenu = await processRichMenuSegmentSwitch();
+    } else {
+      console.log('buzzitPublishWorker: publishing skipped (publish mode is not live)');
+    }
+    // インサイト同期は投稿とは独立。外部取得が明示的に許可されている場合のみ。
+    // 毎時の最初の5分に、150人ずつ順番に(X はユーザー側の費用ガードで既定オフ)
     let insights: unknown = 'skipped';
-    if (new Date(Date.now() + 9 * 3600 * 1000).getUTCMinutes() < 5) {
+    if (isReadEnabled() && new Date(Date.now() + 9 * 3600 * 1000).getUTCMinutes() < 5) {
       insights = await syncInsightsForEligibleUsers().catch((e) => String(e));
     }
     console.log('buzzitPublishWorker:', result, 'xSeries:', series, 'line:', line, 'richMenu:', richMenu, 'insights:', insights);
@@ -81,10 +99,14 @@ export const buzzitWeeklyReport = onSchedule(
     schedule: '0 8 * * 1',
     timeZone: 'Asia/Tokyo',
     region: 'asia-northeast1',
-    serviceAccount: 'firebase-adminsdk-fbsvc@shigotoku-prod.iam.gserviceaccount.com',
-    secrets: [...functionSecrets],
+    serviceAccount: FUNCTION_SERVICE_ACCOUNT,
+    secrets: secretsFor(WEEKLY_REPORT_SECRETS),
   },
   async () => {
+    if (!isPublishLive()) {
+      console.log('buzzitWeeklyReport: skipped (publish mode is not live)');
+      return;
+    }
     const sent = await sendWeeklyReportsToSlack();
     console.log('buzzitWeeklyReport sent:', sent);
   },

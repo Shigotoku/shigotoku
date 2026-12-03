@@ -1,0 +1,292 @@
+# Shigotoku OS / MCP / AI Bridge 実装開始指示
+
+## 1. 今回の目的
+
+設計レビューの往復を減らすため、ChatGPTとCursor間の指示・報告・レビューの受け渡しを自動化するAI Bridgeを先行実装してください。
+
+要件定義書の改善だけで作業を終了せず、動作する最小構成を作成してください。
+
+Shigotoku OSは一般ユーザー向け商用SaaSであり、開発管理専用アプリではありません。
+
+AI Bridgeは一般業務にも利用可能な汎用AI連携機能として設計します。
+
+## 2. v2.0レビューへの回答
+
+以下の方針を要件定義書の正本に反映してください。
+
+### Google Drive認証
+
+- ユーザーごとのOAuth接続を標準とする。
+- メンバー間でOAuthトークンを共有しない。
+- 企業利用時は共有ドライブのメンバー権限を尊重する。
+- drive.file + Pickerを第一候補とする。
+- 既存ファイルは人間による明示的な選択・登録を基本とする。
+- 広範囲なDrive権限への変更は検証結果と審査要件を確認してから判断する。
+
+### 文書管理
+
+- DRAFT
+- APPROVED
+- APPROVAL_INVALIDATED
+- SUPERSEDED
+
+承認時のDriveバージョン情報を保存する。
+
+承認後にDrive上で直接編集された場合は、承認を無効化する。
+
+改訂案にはrevisionOf、supersedes、revisionNumber等の関連情報を保持する。
+
+AIの種類にかかわらず、権限を持つユーザーは管理対象の下書きを更新できる。
+
+競合を安全に防止できない場合は、新規改訂版として保存する。
+
+### MCP認証・ドメイン
+
+以下を設計上の採用候補とする。
+
+- OS：https://os.shigotoku.com
+- MCP：https://mcp.shigotoku.com/mcp
+- OAuth issuer：https://os.shigotoku.com
+- MCPリソースサーバーとOAuth認可サーバーの責務を分離する。
+- 認可サーバーはOSバックエンド側に配置する。
+- PKCE、対象リソース検証、短命アクセストークン、リフレッシュトークンローテーション、失効管理を実装する。
+- アクセストークン有効期間は初期案15分とする。
+- 接続解除後の新規操作はサーバー側で拒否する。
+
+既存実装とMCPクライアントの最新仕様を確認し、必要な変更を報告する。
+
+独自OAuthプロトコルを発明せず、実績のあるライブラリを優先する。
+
+### 暗号化
+
+OAuthトークンはKMSを利用して暗号化する。
+
+初期規模と将来規模で直接暗号化・封筒暗号の費用と遅延を比較し、ADRに記録する。
+
+### Core・Control
+
+Core・Controlの完成を待たない。
+
+OS内に最低限の認証、テナント状態、利用量管理を実装する。
+
+将来Core・Controlに接続するためのインターフェースを分離する。
+
+既存ADRとの矛盾は、変更理由を記録して解消する。
+
+## 3. 実装順序
+
+以下の順序を固定する。
+
+Phase 0：AI Bridge暫定版
+
+Phase 1：MCP + OAuth + Drive読取・新規保存
+
+Phase 2：更新・競合検出・文書状態管理
+
+Phase 3：テナント・ロール・利用量管理の拡充
+
+Phase 4：OS成果物ライブラリ・操作履歴
+
+Phase 5：一般業務機能・商用化
+
+最低限の認証・テナント分離・操作権限はPhase 0またはPhase 1から必須とする。
+
+## 4. AI Bridge暫定版
+
+既存のGoogle DriveとローカルPCを利用する。
+
+GCPの新規課金リソースを必要としない構成を優先する。
+
+以下の論理フォルダを用意する。
+
+AI-Bridge/
+- inbox/
+- running/
+- results/
+- reviews/
+- approved/
+- archive/
+
+実際の保存先は設定ファイルで指定する。
+
+既存共有ドライブを無断変更しない。
+
+試験専用フォルダを使用する。
+
+### 作業依頼データ
+
+以下の項目を持つJSONスキーマを定義する。
+
+- jobId
+- projectId
+- tenantId
+- task
+- requirements
+- repositoryId
+- artifactIds
+- status
+- createdAt
+- updatedAt
+- attempt
+- maxAttempts
+- idempotencyKey
+- approvalRequired
+
+任意のローカルパスやシェルコマンドを外部から指定できないようにする。
+
+### 作業結果
+
+- jobId
+- summary
+- changedFiles
+- gitCommit
+- testResults
+- knownIssues
+- artifactIds
+- nextActions
+- completedAt
+
+### 状態管理
+
+- QUEUED
+- RUNNING
+- REVIEW_REQUIRED
+- REVISION_REQUIRED
+- APPROVAL_REQUIRED
+- COMPLETED
+- FAILED
+- CANCELLED
+
+暫定版では単一ワーカーを基本とし、複数PCによる同時取得を禁止する。
+
+正式版ではFirestore等を使用した排他的なジョブ取得、リース、再試行、冪等性を実装する。
+
+## 5. ローカルエージェント
+
+Windows・macOS対応を目指す。
+
+Cursor公式CLIのインストール、認証、非対話実行、契約上の利用条件を調査する。
+
+最初は以下のコマンド相当を実装する。
+
+- bridge init
+- bridge submit
+- bridge status
+- bridge run
+- bridge watch
+- bridge stop
+- bridge result
+
+コマンド名は既存実装に合わせて変更してよい。
+
+許可されたリポジトリのみ処理する。
+
+作業用ブランチを分離する。
+
+作業終了時にテスト結果と報告書を保存する。
+
+初期設定は自動実行OFFとし、明示的に有効化する。
+
+## 6. ChatGPT連携
+
+以下の段階で実装する。
+
+段階A：
+ChatGPTが作成した指示書をDriveへ保存し、Cursorが取得できる。
+
+段階B：
+Cursorが作業結果をDriveへ保存し、ChatGPTが取得できる。
+
+段階C：
+ChatGPTがレビュー結果と修正依頼を保存し、Cursorが再実行できる。
+
+段階D：
+利用可能な正式AI実行基盤を用いてレビューを自動化する。
+
+ChatGPTの既存チャットをMCPだけで自動再開できるとは仮定しない。
+
+ChatGPT Businessの既存契約で利用可能な機能を優先する。
+
+OpenAI APIの追加契約を必須にしない。
+
+非公式なブラウザ操作、セッションCookieの取得、認証情報の流用による自動化は採用しない。
+
+## 7. 安全制限
+
+- 自動修正は初期上限3回
+- 実行時間・費用の上限
+- 緊急停止
+- 作業リポジトリの許可リスト
+- サンドボックスまたは権限を制限した実行環境
+- 認証情報へのアクセス制限
+- mainへの無断push禁止
+- 本番デプロイ禁止
+- IAM・DNS・課金変更禁止
+- 外部送信・ファイル削除の制限
+- プロンプトインジェクション対策
+
+指示書や報告書の内容を無条件で実行しない。
+
+AIによる承認の代行は禁止する。
+
+## 8. GitHub Actions
+
+既存deploy.ymlのトリガーとパス除外を読み取り調査する。
+
+誤デプロイの可能性がある場合は変更案を提出する。
+
+承認前に.github配下を変更しない。
+
+安全性を確認するまでmainへpushしない。
+
+ローカルデプロイを標準とする。
+
+admin@shigotoku.comは初期の単独管理者による暫定利用に限定する。
+
+複数人運用開始前に個人別アカウントと権限分離へ移行する。
+
+## 9. テスト
+
+MCP公式SDK等を利用した模擬クライアントによる自動テストを作成する。
+
+試験計画は以下に分類する。
+
+- 自動モック
+- 自動エミュレータ
+- 手動実接続
+
+要件IDとテストIDを対応付ける。
+
+正常系だけでなく、重複実行、通信切断、競合、権限変更、トークン失効、異常終了、緊急停止を検証する。
+
+## 10. 今回の完了条件
+
+ローカル環境で以下を実証する。
+
+1. 作業依頼JSONを登録できる。
+2. ローカルエージェントが依頼を取得できる。
+3. 許可されたリポジトリでCursor CLIを実行できる。
+4. 実行結果とテスト結果を保存できる。
+5. 修正依頼を再登録できる。
+6. 上限到達時に自動実行が停止する。
+7. 未許可のリポジトリや本番操作を拒否する。
+
+CLIの認証や契約上の制約で実行できない場合は、モック結果と実際の未解決事項を区別する。
+
+## 11. 提出物
+
+- docs/REQUIREMENTS.md（統合正本）
+- docs/adr/（確定した設計判断）
+- docs/AI_BRIDGE_SETUP.md
+- docs/AI_BRIDGE_TEST_PLAN.md
+- docs/infrastructure/GCP_REQUEST.md
+- docs/infrastructure/MCP_OAUTH_REQUEST.md
+- docs/IMPLEMENTATION_REPORT.md
+- ローカルエージェントのソースコード
+- 起動・停止スクリプト
+
+利用規約・プライバシーポリシーは論点整理までとし、正式公開前に法務確認を必要とする。
+
+今回は設計提案のみで終了せず、既存コードの調査、ローカル実装、テストまで進めること。
+
+GCP変更、本番公開、既存データ変更は別途承認とする。

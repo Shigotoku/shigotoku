@@ -2,7 +2,10 @@ export type StorageErrorCode =
   | 'NOT_FOUND'
   | 'OUT_OF_SCOPE'
   | 'UNSUPPORTED'
+  | 'INVALID'
+  | 'CONFLICT'
   | 'RATE_LIMITED'
+  | 'UNAUTHENTICATED'
   | 'UPSTREAM';
 
 export class StorageError extends Error {
@@ -39,6 +42,19 @@ export interface DriveClient {
   ): Promise<RawFile[]>;
   exportText(id: string, mimeType: string): Promise<string>;
   downloadText(id: string): Promise<string>;
+  /** 新規テキストファイルを作成する(更新・削除は提供しない)。書込を使わない実装では未提供 */
+  createTextFile?(parentId: string, name: string, mimeType: string, content: string): Promise<RawFile>;
+  /** 既存テキストファイルの本文を置き換える(バージョンの確認は呼び出し側) */
+  updateTextFile?(id: string, content: string): Promise<RawFile>;
+}
+
+/** 新規作成のみ可能な、範囲固定ストレージ(更新・削除・共有変更は提供しない) */
+export interface WritableStorage extends ReadOnlyStorage {
+  create(input: { name: string; content: string; mimeType: string; parentId?: string }): Promise<ItemMeta>;
+  /** 範囲内ファイルのメタデータ(存在しない・範囲外は NOT_FOUND) */
+  stat(id: string): Promise<ItemMeta>;
+  /** expectedVersion が現在のバージョンと一致するときだけ本文を置き換える。不一致は CONFLICT */
+  update(id: string, content: string, expectedVersion: string): Promise<ItemMeta>;
 }
 
 /** MCP / API が使う、範囲が固定された読み取り専用のストレージ */

@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * AI エージェント（MCP サーバー等）向け API。
  * - 認証: Firestore に保存した API キー（SHA-256 ハッシュ）。キーは uid と配信キャラに紐づく。
@@ -263,7 +264,7 @@ async function assertPublicHttps(raw: string): Promise<URL> {
 // ---- メディア ----
 /** URL から取得、または base64 を受け取って保存し、公開URLを返す。動画は URL か get_upload_url を使う */
 export async function opUploadMedia(
-  _ctx: AgentCtx,
+  ctx: AgentCtx,
   input: { url?: string; base64?: string; contentType?: string; fileName?: string },
 ) {
   let buf: Buffer;
@@ -271,7 +272,7 @@ export async function opUploadMedia(
   let fileName = input.fileName ?? 'media';
   if (input.url) {
     const u = await assertPublicHttps(input.url);
-    const res = await fetch(u, { redirect: 'error' });
+    const res = await effectFetch('read', 'media.fetch-url', u, { redirect: 'error' });
     if (!res.ok) throw new Error(`ダウンロードに失敗しました (${res.status})`);
     contentType = (res.headers.get('content-type') ?? contentType).split(';')[0].trim();
     buf = Buffer.from(await res.arrayBuffer());
@@ -285,18 +286,19 @@ export async function opUploadMedia(
   if (!ACCEPTED_TYPES.has(contentType)) throw new Error(`対応していない形式です (${contentType || '不明'})`);
   const isVideo = contentType.startsWith('video/');
   if (buf.length > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) throw new Error('ファイルサイズが上限を超えています');
-  const { publicUrl } = await uploadBufferToGcp(buf, fileName, contentType);
-  return { mediaUrl: publicUrl, kind: isVideo ? 'video' : 'image', bytes: buf.length };
+  const { mediaUrl } = await uploadBufferToGcp(buf, fileName, contentType, { ownerUid: ctx.uid });
+  return { mediaUrl, kind: isVideo ? 'video' : 'image', bytes: buf.length };
 }
 
 /** 大きい動画向け: 署名付きURLを返す。AI側が PUT でアップロードし、返った mediaUrl を下書きに渡す */
-export async function opGetUploadUrl(_ctx: AgentCtx, input: { fileName: string; contentType: string }) {
+export async function opGetUploadUrl(ctx: AgentCtx, input: { fileName: string; contentType: string }) {
   if (!ACCEPTED_TYPES.has(input.contentType)) throw new Error('対応していない形式です');
-  const r = await createSignedUploadUrl(input.fileName, input.contentType);
+  const r = await createSignedUploadUrl(input.fileName, input.contentType, { ownerUid: ctx.uid });
   return {
     uploadUrl: r.uploadUrl,
-    mediaUrl: r.publicUrl,
-    howTo: `uploadUrl に PUT し、ヘッダー Content-Type: ${input.contentType} を付けて本体を送る（15分有効）。完了後 mediaUrl を create_draft の mediaUrls に渡す。`,
+    mediaUrl: r.mediaUrl,
+    uploadHeaders: r.uploadHeaders,
+    howTo: `uploadUrl に PUT し、uploadHeaders のヘッダー（Content-Type と x-goog-content-length-range）をそのまま付けて本体を送る（15分有効）。完了後 mediaUrl を create_draft の mediaUrls に渡す。mediaUrl は非公開で、投稿時にだけ期限付きの公開URLに変換される。`,
   };
 }
 

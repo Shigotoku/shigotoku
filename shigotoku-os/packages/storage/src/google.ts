@@ -1,4 +1,9 @@
 import { GoogleAuth } from 'google-auth-library';
+
+/** getClient().request() を持つ認証(GoogleAuth / Impersonated のラッパーなど) */
+export interface AuthLike {
+  getClient(): Promise<{ request<T = unknown>(opts: Record<string, unknown>): Promise<{ data: T }> }>;
+}
 import { StorageError, type DriveClient, type RawFile } from './types.ts';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3';
@@ -6,14 +11,14 @@ const FIELDS = 'id,name,mimeType,parents,modifiedTime,headRevisionId,version,web
 
 export interface GoogleDriveClientOptions {
   /** 既定は Application Default Credentials(Cloud Run のアタッチ ID)。鍵ファイルは使わない */
-  auth?: GoogleAuth;
+  auth?: AuthLike;
   maxAttempts?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
 /** 最小権限(drive.readonly)の Drive v3 クライアント。429/5xx は Retry-After を尊重して再試行 */
 export class GoogleDriveClient implements DriveClient {
-  private readonly auth: GoogleAuth;
+  private readonly auth: AuthLike;
   private readonly maxAttempts: number;
   private readonly sleep: (ms: number) => Promise<void>;
 
@@ -74,6 +79,49 @@ export class GoogleDriveClient implements DriveClient {
       alt: 'media',
       supportsAllDrives: 'true',
     });
+  }
+
+  /**
+   * 新規テキストファイルの作成(multipart upload)。【実 Drive では未検証】
+   * 非冪等のため自動再試行しない(重複防止は呼び出し側の操作記録 + Idempotency-Key)。
+   * 書込には drive.file 等の書込スコープを持つ認証(options.auth)が必要。
+   */
+  async createTextFile(parentId: string, name: string, mimeType: string, content: string): Promise<RawFile> {
+    const boundary = `sgk_${Math.random().toString(36).slice(2)}`;
+    const body =
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+      JSON.stringify({ name, mimeType, parents: [parentId] }) +
+      `\r\n--${boundary}\r\nContent-Type: ${mimeType}; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`;
+    try {
+      const client = await this.auth.getClient();
+      const res = await client.request<DriveFile>({
+        url: 'https://www.googleapis.com/upload/drive/v3/files',
+        method: 'POST',
+        params: { uploadType: 'multipart', supportsAllDrives: 'true', fields: FIELDS },
+        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body,
+      });
+      return toRaw(res.data);
+    } catch (e) {
+      throw mapError(e);
+    }
+  }
+
+  /** 本文の置き換え(media upload)。【実 Drive では未検証】非冪等として自動再試行しない */
+  async updateTextFile(id: string, content: string): Promise<RawFile> {
+    try {
+      const client = await this.auth.getClient();
+      const res = await client.request<DriveFile>({
+        url: `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(id)}`,
+        method: 'PATCH',
+        params: { uploadType: 'media', supportsAllDrives: 'true', fields: FIELDS },
+        headers: { 'Content-Type': 'text/plain; charset=UTF-8' },
+        body: content,
+      });
+      return toRaw(res.data);
+    } catch (e) {
+      throw mapError(e);
+    }
   }
 
   private async request<T>(url: string, params: Record<string, string>): Promise<T> {
@@ -157,6 +205,7 @@ function retryAfterMs(e: unknown): number | undefined {
 function mapError(e: unknown): StorageError {
   if (e instanceof StorageError) return e;
   const s = statusOf(e);
+  if (s === 401) return new StorageError('UNAUTHENTICATED', 'Drive credentials rejected or expired');
   if (s === 404 || s === 403) return new StorageError('NOT_FOUND', 'not found');
   if (s === 400 || s === 415) return new StorageError('UNSUPPORTED', 'unsupported operation');
   if (s === 429) return new StorageError('RATE_LIMITED', 'Drive API rate limited', true);

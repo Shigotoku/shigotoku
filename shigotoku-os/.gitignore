@@ -5,3 +5,6 @@ docs/_drive-import/*
 .env.*
 node_modules/
 
+
+config/*.local.json
+live-results/

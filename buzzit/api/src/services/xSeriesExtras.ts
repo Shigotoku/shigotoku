@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * Xシリーズ拡張: プレビュー・エクスポート・URL補完・並び替え・在庫分析
  */
@@ -195,7 +196,7 @@ export async function enrichUrlForXPost(url: string): Promise<{
   }
   let title = '';
   try {
-    const res = await fetch(linkUrl, {
+    const res = await effectFetch('read', 'url.enrich', linkUrl, {
       headers: { 'User-Agent': 'BuzzIt/1.0 (+https://shigotoku.com/buzzit)' },
       redirect: 'follow',
       signal: AbortSignal.timeout(8000),

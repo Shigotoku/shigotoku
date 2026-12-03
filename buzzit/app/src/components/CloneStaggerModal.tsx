@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { CopyPlus, X } from 'lucide-react';
 import { scheduleViaApi, type PublishMode, type ScheduledJob } from '../lib/api';
 import { CLONE_TARGETS, buildCloneStaggerPlan } from '../lib/bulkSchedule';
-import { defaultScheduleLocalValue, isFutureLocalDatetime, toDatetimeLocalValue } from '../lib/datetime';
+import { defaultScheduleLocalValue, isFutureLocalDatetime, toDatetimeLocalValue } from '../lib/datetime';
+import { AuthImg } from './AuthMedia';
 
 type Props = {
   job: ScheduledJob | null;
@@ -117,7 +118,7 @@ export default function CloneStaggerModal({ job, open, onClose, onDone, connecte
           {job.mediaUrls && job.mediaUrls.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {job.mediaUrls.slice(0, 4).map((url) => (
-                <img
+                <AuthImg
                   key={url}
                   src={url}
                   alt=""

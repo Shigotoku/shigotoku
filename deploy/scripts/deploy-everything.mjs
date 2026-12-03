@@ -60,9 +60,9 @@ const targets = [
   {
     name: 'buzzit',
     run: () => {
-      buildApp('buzzit-app', 'buzzit/app');
-      run('npm run build:buzzit-api');
-      run(fb('buzzit', 'firebase.buzzit.json', 'hosting:buzzit-app,functions:buzzit-api,storage,firestore'));
+      // BuzzIt は独立プロジェクト(shigotoku-buzzit-prod)。一括デプロイには含めない（Scheduler・投稿ゲートの承認が必要なため）。
+      // 個別に: deploy-buzzit.yml（承認付き）または npm run deploy:buzzit-app / deploy:buzzit-api
+      console.log('skip: buzzit は一括デプロイ対象外（個別・承認付きでデプロイ）');
     },
   },
   {

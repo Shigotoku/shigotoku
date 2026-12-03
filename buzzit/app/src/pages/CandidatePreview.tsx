@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, Heart, Maximize2, MessageCircle, Music2, Repeat2, Send, Share2, ThumbsUp, X } from 'lucide-react';
-import { usePersona } from '../store/personaContext';
+import { usePersona } from '../store/personaContext';
+import { AuthImg, AuthVideo } from '../components/AuthMedia';
 
 /** 投稿候補の媒体 → 表示名・ブランド色・短いラベル */
 export const PLATFORM_META: Array<{ id: string; name: string; short: string; color: string }> = [
@@ -52,13 +53,13 @@ function fitPhoneScreenWidth(boxW: number, boxH: number): number {
 function Media({ url, className }: { url?: string; className?: string }) {
   if (!url) return null;
   return isVideoUrl(url)
-    ? <video src={url} className={className} muted playsInline controls />
-    : <img src={url} alt="" className={className} />;
+    ? <AuthVideo src={url} className={className} muted playsInline controls />
+    : <AuthImg src={url} alt="" className={className} />;
 }
 
 function Avatar({ name, url, size = 32 }: { name: string; url?: string; size?: number }) {
   return url
-    ? <img src={url} alt="" style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover" />
+    ? <AuthImg src={url} alt="" style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover" />
     : <span style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full bg-neutral-300 text-[11px] font-bold text-white">{name.slice(0, 1)}</span>;
 }
 

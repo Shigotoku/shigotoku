@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * Stripe Checkout / Webhook（REST API 直叩き — シークレットは Secret Manager）
  */
@@ -79,7 +80,7 @@ export async function createCheckoutSession(input: {
     ...(input.referralCode ? { 'metadata[referralCode]': input.referralCode } : {}),
   });
 
-  const res = await fetch(`${STRIPE_API}/checkout/sessions`, {
+  const res = await effectFetch('billing', 'billing.stripe.checkout', `${STRIPE_API}/checkout/sessions`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${key}`,

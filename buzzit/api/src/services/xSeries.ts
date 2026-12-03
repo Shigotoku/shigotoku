@@ -17,6 +17,8 @@ import {
 } from './xApi';
 import { getXApiPostsThisMonth, incrementXApiPostCount } from './firestore';
 import { executePublish } from './publish';
+import { MediaNotPublishableError, resolveMediaForExternal } from './mediaAssets';
+import { getUserRoleInStore } from './stores';
 import { bufferConnected, postViaBuffer } from './buffer';
 import { getUserSettingsWithDevBoost } from './devAccess';
 import { xSeriesCapabilities } from './xSeriesFeatures';
@@ -625,9 +627,20 @@ async function publishSeriesItem(
     title: data.title as string | undefined,
     linkUrl: data.linkUrl as string | undefined,
   });
-  const mediaUrls = data.imageUrl ? [String(data.imageUrl)] : undefined;
+  let mediaUrls: string[] | undefined = data.imageUrl ? [String(data.imageUrl)] : undefined;
   const mediaAltTexts = data.imageAlt?.trim() ? [String(data.imageAlt).trim()] : undefined;
   const itemRef = col(uid, 'xSeries').doc(seriesId).collection('items').doc(itemId);
+
+  // 外部へ渡す直前に非公開メディアを期限付き公開URLへ変換（Storage は非公開のまま）
+  if (mode !== 'notify' && mediaUrls) {
+    try {
+      mediaUrls = await resolveMediaForExternal(uid, mediaUrls, getUserRoleInStore);
+    } catch (err) {
+      if (!(err instanceof MediaNotPublishableError)) throw err;
+      await itemRef.update({ status: 'failed', errorMessage: err.message, updatedAt: FieldValue.serverTimestamp() });
+      return { ok: false, message: err.message };
+    }
+  }
 
   if (mode === 'notify') {
     const outcome = await executePublish(

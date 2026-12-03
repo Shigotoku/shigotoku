@@ -1,7 +1,8 @@
 import type { DragEvent } from 'react';
 import { CheckCircle2, GripVertical, MoreHorizontal, Pencil, RefreshCw } from 'lucide-react';
 import type { ScheduledJob } from '../../lib/api';
-import { isEditableStatus, isMovableJob, statusLabel } from './calendarUtils';
+import { isEditableStatus, isMovableJob, statusLabel } from './calendarUtils';
+import { AuthImg } from '../../components/AuthMedia';
 
 export type JobCardHandlers = {
   canApprove: boolean;
@@ -84,7 +85,7 @@ export default function JobCard({
       </div>
 
       <div className="mt-2 flex gap-2">
-        {thumb && <img src={thumb} alt="" className="h-12 w-12 shrink-0 rounded-md border border-neutral-200 object-cover" />}
+        {thumb && <AuthImg src={thumb} alt="" className="h-12 w-12 shrink-0 rounded-md border border-neutral-200 object-cover" />}
         <p className="line-clamp-2 text-sm text-neutral-700">{job.contents[0]?.content ?? ''}</p>
       </div>
 

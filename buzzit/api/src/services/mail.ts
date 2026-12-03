@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * トランザクションメール（Resend API / 将来 SMTP 拡張可）
  */
@@ -19,7 +20,7 @@ export async function sendTransactionalEmail(input: {
     throw new Error('メール送信が未設定です（RESEND_API_KEY）');
   }
 
-  const res = await fetch('https://api.resend.com/emails', {
+  const res = await effectFetch('mail', 'mail.send', 'https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${key}`,

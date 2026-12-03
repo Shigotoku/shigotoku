@@ -1,9 +1,10 @@
 rules_version = '2';
+// BuzzIt 専用: Storage は Admin SDK（Functions）経由のみ。クライアント直アクセスはすべて拒否（deny-all）。
+// ブラウザからのアップロードは認証付きAPIが発行する署名付きURLのみ（Rules を経由しない）。
 service firebase.storage {
   match /b/{bucket}/o {
-    match /uploads/{allPaths=**} {
-      allow read: if true;
-      allow write: if false;
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

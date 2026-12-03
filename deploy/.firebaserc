@@ -1,7 +1,8 @@
 {
   "projects": {
     "default": "shigotoku-prod",
-    "buzzit": "shigotoku-prod",
+    "web": "shigotoku-prod",
+    "buzzit": "shigotoku-buzzit-prod",
     "runwith": "shigotoku-runwith-prod",
     "clipit": "shigotoku-clipit-prod-ad9ee",
     "shapeit": "shigotoku-shapeit-prod",
@@ -15,9 +16,6 @@
       "hosting": {
         "shigotoku-web": [
           "shigotoku-web"
-        ],
-        "buzzit-app": [
-          "shigotoku-buzzit-app"
         ]
       }
     },

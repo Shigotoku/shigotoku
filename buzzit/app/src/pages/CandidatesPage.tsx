@@ -8,7 +8,8 @@ import { readPersist, writePersist } from '../lib/persistCache';
 import SnsRulesBox, { RULE_ID_OF } from './SnsRulesBox';
 import CandidatePreview, { PLATFORM_META, isVideoUrl } from './CandidatePreview';
 import { mediaRequiredForPlatform, mediaRequirementHint } from '../lib/platformMedia';
-import { SplitHandle, useSplitPane } from '../components/SplitPane';
+import { SplitHandle, useSplitPane } from '../components/SplitPane';
+import { AuthImg, AuthVideo } from '../components/AuthMedia';
 
 type Selection = 'unreviewed' | 'adopted' | 'needs_fix' | 'hold' | 'rejected';
 interface Candidate {
@@ -241,7 +242,7 @@ function MediaBox({
       <div className="flex flex-wrap items-center gap-2">
         {urls.map((u, i) => (
           <div key={u} className="group relative h-16 w-16 overflow-hidden rounded-md border bg-neutral-100">
-            {isVideoUrl(u) ? <video src={u} className="h-full w-full object-cover" muted /> : <img src={u} alt="" className="h-full w-full object-cover" />}
+            {isVideoUrl(u) ? <AuthVideo src={u} className="h-full w-full object-cover" muted /> : <AuthImg src={u} alt="" className="h-full w-full object-cover" />}
             <button type="button" title="外す" disabled={busy || up} onClick={() => void onChange(urls.filter((_, k) => k !== i))} className="absolute right-0 top-0 rounded-bl bg-black/60 p-0.5 text-white opacity-0 group-hover:opacity-100">
               <X className="h-3 w-3" />
             </button>
@@ -872,7 +873,7 @@ export default function CandidatesPage() {
             <input type="checkbox" aria-label="選択" className="ml-1.5 h-3.5 w-3.5 shrink-0 cursor-pointer" checked={checked.has(c.id)} onChange={() => toggleCheck(c.id)} />
             <button onClick={() => setOpenId(c.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1.5 text-left">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-neutral-50">
-                {c.mediaUrls[0] && !isVideoUrl(c.mediaUrls[0]) ? <img src={c.mediaUrls[0]} alt="" className="h-full w-full object-cover" /> : <ImageOff className={`h-4 w-4 ${c.mediaUrls[0] ? 'text-neutral-400' : 'text-rose-400'}`} />}
+                {c.mediaUrls[0] && !isVideoUrl(c.mediaUrls[0]) ? <AuthImg src={c.mediaUrls[0]} alt="" className="h-full w-full object-cover" /> : <ImageOff className={`h-4 w-4 ${c.mediaUrls[0] ? 'text-neutral-400' : 'text-rose-400'}`} />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1">

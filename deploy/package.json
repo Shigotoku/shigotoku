@@ -8,14 +8,15 @@
     "prepare:clipit-icon": "node scripts/prepare-clipit-icon.mjs",
     "sync:web-assets": "node scripts/sync-web-assets.mjs",
     "patch:clipit-lp": "node scripts/patch-clipit-lp-dist.mjs",
-    "deploy:clipit-web": "npm run build:clipit-web && node scripts/verify-web-dist.mjs && firebase deploy --project buzzit --config firebase.buzzit.json --only hosting:shigotoku-web",
+    "deploy:clipit-web": "npm run build:clipit-web && node scripts/verify-web-dist.mjs && firebase deploy --project web --config firebase.web.json --only hosting:shigotoku-web",
     "deploy:corporate-web": "npm run deploy:clipit-web",
-    "deploy:web": "npm run build && firebase deploy --project buzzit --config firebase.buzzit.json --only hosting:shigotoku-web",
+    "deploy:web": "npm run build && firebase deploy --project web --config firebase.web.json --only hosting:shigotoku-web",
     "deploy:runwith-app": "npm run build && firebase deploy --project runwith --config firebase.runwith.json --only hosting:runwith-app",
     "build:clipit-app": "node scripts/build-clipit-app.mjs",
     "deploy:clipit-app": "npm run build:clipit-app && firebase deploy --project clipit --config firebase.clipit.json --only hosting:clipit-app",
-    "deploy:buzzit-app": "npm run build && firebase deploy --project buzzit --config firebase.buzzit.json --only hosting:buzzit-app",
-    "deploy:buzzit-api": "npm run build:buzzit-api && firebase deploy --project buzzit --config firebase.buzzit.json --only functions:buzzit-api,storage,firestore",
+    "deploy:buzzit:local": "node scripts/deploy-buzzit-local.mjs",
+    "deploy:buzzit-app": "node scripts/assert-buzzit-project.mjs --require-api-key && npm run build && firebase deploy --project buzzit --config firebase.buzzit.json --only hosting:shigotoku-buzzit-prod",
+    "deploy:buzzit-api": "node scripts/assert-buzzit-project.mjs && npm run build:buzzit-api && firebase deploy --project buzzit --config firebase.buzzit.json --only functions:buzzit-api:buzzitApi",
     "build:buzzit-api": "npm ci --prefix ../buzzit/api && npm run build --prefix ../buzzit/api && node scripts/prepare-buzzit-api.mjs",
     "build:predeck-app": "node scripts/build-predeck-app.mjs",
     "build:predeck-api": "npm ci --prefix ../PreDeck/api && npm run build --prefix ../PreDeck/api && node scripts/prepare-predeck-api.mjs",
@@ -61,7 +62,9 @@
     "deploy:raiseit-app": "node scripts/deploy-raiseit-app.mjs",
     "setup:raiseit-mail": "node scripts/setup-raiseit-mail.mjs",
     "setup:raiseit-hosting": "node scripts/setup-raiseit-hosting.mjs",
-    "deploy:raiseit-hosting": "firebase deploy --project raiseit --config firebase.raiseit.json --only hosting:raiseit-app"
+    "deploy:raiseit-hosting": "firebase deploy --project raiseit --config firebase.raiseit.json --only hosting:raiseit-app",
+    "deploy:buzzit-rules": "node scripts/assert-buzzit-project.mjs && firebase deploy --project buzzit --config firebase.buzzit.json --only storage,firestore",
+    "deploy:buzzit-scheduler": "node scripts/assert-buzzit-project.mjs && npm run build:buzzit-api && firebase deploy --project buzzit --config firebase.buzzit.json --only functions:buzzit-api:buzzitScheduler,functions:buzzit-api:buzzitPublishWorker,functions:buzzit-api:buzzitWeeklyReport"
   },
   "devDependencies": {
     "firebase-tools": "^14.0.0"

@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * X (Twitter) API — ユーザーBYOK（OAuth 1.0a）で投稿
  * Free / pay-per-use いずれでも、Read and Write 権限のユーザートークンが必要。
@@ -86,7 +87,7 @@ async function uploadMediaSimple(
   altText?: string,
 ): Promise<string | null> {
   try {
-    const imgRes = await fetch(imageUrl);
+    const imgRes = await effectFetch('publish', 'x.media.fetch', imageUrl);
     if (!imgRes.ok) return null;
     const buf = Buffer.from(await imgRes.arrayBuffer());
     const contentType = imgRes.headers.get('content-type') ?? 'image/jpeg';
@@ -98,7 +99,7 @@ async function uploadMediaSimple(
     form.append('media', new Blob([new Uint8Array(buf)], { type: contentType }), 'media.jpg');
 
     const auth = oauthHeader('POST', uploadUrl, creds);
-    const up = await fetch(uploadUrl, {
+    const up = await effectFetch('publish', 'x.media.upload', uploadUrl, {
       method: 'POST',
       headers: { Authorization: auth },
       body: form,
@@ -113,7 +114,7 @@ async function uploadMediaSimple(
         alt_text: { text: altText.slice(0, 1000) },
       });
       const metaAuth = oauthHeader('POST', metaUrl, creds);
-      await fetch(metaUrl, {
+      await effectFetch('publish', 'x.media.meta', metaUrl, {
         method: 'POST',
         headers: {
           Authorization: metaAuth,
@@ -133,7 +134,7 @@ export async function verifyXCredentials(creds: XCredentials): Promise<{ ok: boo
   const url = 'https://api.x.com/2/users/me';
   try {
     const auth = oauthHeader('GET', url, creds);
-    const res = await fetch(url, { headers: { Authorization: auth } });
+    const res = await effectFetch('read', 'x.verify', url, { headers: { Authorization: auth } });
     const data = (await res.json()) as {
       data?: { username?: string; name?: string };
       detail?: string;
@@ -188,7 +189,7 @@ async function postSingleTweet(
   if (madeWithAi && mediaIds.length > 0) payload.made_with_ai = true;
 
   const auth = oauthHeader('POST', tweetUrl, creds);
-  const res = await fetch(tweetUrl, {
+  const res = await effectFetch('publish', 'x.tweet', tweetUrl, {
     method: 'POST',
     headers: {
       Authorization: auth,

@@ -2,3 +2,4 @@ functions/buzzit-api/
 functions/clipit-api/
 .cache/
 functions/predeck-api/
+deploy-logs/

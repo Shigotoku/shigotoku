@@ -29,6 +29,7 @@ import AcceptInvitePage from './pages/AcceptInvitePage';
 import AcceptAccountInvitePage from './pages/AcceptAccountInvitePage';
 import AccountSetupPage from './pages/AccountSetupPage';
 import AccountSetupGate from './components/AccountSetupGate';
+import AnalyticsTracker from './components/AnalyticsTracker';
 const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
 import OAuthAuthorizePage from './pages/OAuthAuthorizePage';
 
@@ -39,6 +40,7 @@ function App() {
         <StoreProvider>
           <PersonaProvider>
           <BrowserRouter>
+            <AnalyticsTracker />
             <HeadlineFitRoot />
             <Suspense fallback={<div className="p-6 text-sm text-neutral-500">読み込み中…</div>}>
 <Routes>

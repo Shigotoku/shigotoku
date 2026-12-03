@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * Google Business Profile OAuth + 投稿・クチコミ取得
  */
@@ -45,7 +46,7 @@ export async function exchangeGoogleCode(
   const secret = clientSecret();
   if (!id || !secret) return null;
 
-  const res = await fetch(GOOGLE_TOKEN_URL, {
+  const res = await effectFetch('read', 'oauth.google.token', GOOGLE_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -74,7 +75,7 @@ async function refreshAccessToken(refreshToken: string): Promise<string | null> 
   const id = clientId();
   const secret = clientSecret();
   if (!id || !secret) return null;
-  const res = await fetch(GOOGLE_TOKEN_URL, {
+  const res = await effectFetch('read', 'oauth.google.token', GOOGLE_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -100,7 +101,7 @@ export async function getValidGbpToken(settings: UserSettings): Promise<string |
 }
 
 export async function listGbpAccounts(accessToken: string): Promise<Array<{ name: string; accountName: string }>> {
-  const res = await fetch('https://mybusinessaccountmanagement.googleapis.com/v1/accounts', {
+  const res = await effectFetch('read', 'gbp.accounts', 'https://mybusinessaccountmanagement.googleapis.com/v1/accounts', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) return [];
@@ -112,7 +113,7 @@ export async function listGbpLocations(
   accessToken: string,
   accountName: string,
 ): Promise<GbpLocation[]> {
-  const res = await fetch(
+  const res = await effectFetch('read', 'gbp.locations', 
     `https://mybusinessbusinessinformation.googleapis.com/v1/${accountName}/locations?readMask=name,title,storefrontAddress`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
@@ -163,7 +164,7 @@ export async function publishGbpLocalPost(
   }
 
   const url = `https://mybusiness.googleapis.com/v4/${accountId}/locations/${locationId}/localPosts`;
-  const res = await fetch(url, {
+  const res = await effectFetch('publish', 'gbp.localpost', url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -194,7 +195,7 @@ export async function listGbpReviews(
   if (!token || !accountId || !locationId) return [];
 
   const url = `https://mybusiness.googleapis.com/v4/${accountId}/locations/${locationId}/reviews`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await effectFetch('read', 'gbp.reviews', url, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) return [];
   const json = (await res.json()) as {
     reviews?: Array<{
@@ -224,7 +225,7 @@ export async function fetchGbpInsights(
   const end = new Date();
   const start = new Date(end.getTime() - 28 * 24 * 60 * 60 * 1000);
   const url = `https://businessprofileperformance.googleapis.com/v1/${locationName}:fetchMultiDailyMetricsTimeSeries`;
-  const res = await fetch(url, {
+  const res = await effectFetch('read', 'gbp.performance', url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,

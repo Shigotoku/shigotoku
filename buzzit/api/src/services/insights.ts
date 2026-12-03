@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * SNS インサイト取得（Meta Instagram / X）
  * - Meta: Graph API media insights（views / reach 等）
@@ -94,7 +95,7 @@ export async function fetchInstagramMediaInsights(
   for (const metrics of metricSets) {
     const url = `${GRAPH}/${mediaId}/insights?metric=${encodeURIComponent(metrics)}&access_token=${encodeURIComponent(token)}`;
     try {
-      const res = await fetch(url);
+      const res = await effectFetch('read', 'insights.graph', url);
       const data = (await res.json()) as {
         data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
         error?: { message?: string };
@@ -138,7 +139,7 @@ export async function fetchXTweetMetrics(
   try {
     const auth = xOAuthHeader('GET', url, creds, query);
     const qs = new URLSearchParams(query).toString();
-    const res = await fetch(`${url}?${qs}`, { headers: { Authorization: auth } });
+    const res = await effectFetch('read', 'insights.graph', `${url}?${qs}`, { headers: { Authorization: auth } });
     const data = (await res.json()) as {
       data?: {
         id?: string;
@@ -188,7 +189,7 @@ export async function fetchFacebookPostInsights(
   const metrics = 'post_impressions,post_impressions_unique,post_engaged_users,post_reactions_by_type_total';
   const url = `${GRAPH}/${postId}/insights?metric=${encodeURIComponent(metrics)}&access_token=${encodeURIComponent(pageToken)}`;
   try {
-    const res = await fetch(url);
+    const res = await effectFetch('read', 'insights.facebook', url);
     const data = (await res.json()) as {
       data?: Array<{ name?: string; values?: Array<{ value?: number | Record<string, number> }> }>;
       error?: { message?: string };
@@ -229,7 +230,7 @@ export async function fetchThreadsPostInsights(
   for (const metrics of metricSets) {
     const url = `${GRAPH}/${mediaId}/insights?metric=${encodeURIComponent(metrics)}&access_token=${encodeURIComponent(token)}`;
     try {
-      const res = await fetch(url);
+      const res = await effectFetch('read', 'insights.threads', url);
       const data = (await res.json()) as {
         data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
         error?: { message?: string };

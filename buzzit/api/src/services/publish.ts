@@ -17,6 +17,8 @@ import {
 import { publishGbpLocalPost } from './gbp';
 import { bufferConnected, postViaBuffer } from './buffer';
 import { splitThreadParts } from './xApi';
+import { MediaNotPublishableError, resolveMediaForExternal } from './mediaAssets';
+import { getUserRoleInStore } from './stores';
 
 export interface PublishOutcome {
   status: 'published' | 'notified' | 'failed';
@@ -47,6 +49,16 @@ export async function executePublish(
   aiGeneratedMedia?: boolean,
 ): Promise<PublishOutcome> {
   const effectiveMode = mode === 'auto' ? resolveAutoMode(settings) : mode;
+
+  // 外部サービスへ渡す直前に、非公開メディアを期限付きの公開URLへ変換する（Storage は非公開のまま）
+  if (mediaUrls?.length && effectiveMode !== 'notify' && effectiveMode !== 'approval') {
+    try {
+      mediaUrls = await resolveMediaForExternal(uid, mediaUrls, getUserRoleInStore);
+    } catch (err) {
+      if (err instanceof MediaNotPublishableError) return { status: 'failed', message: err.message };
+      throw err;
+    }
+  }
 
   switch (effectiveMode) {
     case 'notify':

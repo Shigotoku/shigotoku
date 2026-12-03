@@ -1,0 +1,448 @@
+# Shigotoku OS 追加要件定義書 v1.1
+## MCP・AI間データ連携基盤（最優先要件）
+
+## 1. 要件の優先順位変更
+
+Shigotoku OSの最重要機能は、自社開発のMCPサーバーを通じて、ChatGPT、Cursor、その他のAIサービスとユーザーの業務データを接続することである。
+
+従来のタスク管理、カレンダー、チーム管理、AIアシスタント等は、この共通データ連携基盤の上に構築する。
+
+MCP連携を後期フェーズの追加機能として扱わない。最初のMVPに含めること。
+
+## 2. 基本コンセプト
+
+「どのAIを使っても、仕事の成果は自分の場所に残る。」
+
+AIサービスごとに情報が分断される問題を解決する。
+
+ChatGPTで作成した資料をCursorから参照でき、Cursorで作成した資料をChatGPTから参照できること。
+
+Shigotoku OSから、これらの成果物を一元的に管理できること。
+
+ただし、Shigotoku OSはソフトウェア開発専用アプリではない。一般ユーザー向けの商用業務プラットフォームである。
+
+## 3. 既存MCPサーバーの調査
+
+自社開発済みのMCP連携サーバーが存在する場合、最初に既存コードを網羅的に調査する。
+
+以下を確認すること。
+
+- 現在のMCPサーバーの実装状況
+- ソースコードの所在
+- 稼働環境
+- 接続URL
+- 対応プロトコル
+- 対応ツール一覧
+- 認証方式
+- Google Drive連携状況
+- ChatGPT接続状況
+- Cursor接続状況
+- 既存製品との依存関係
+- セキュリティ上の問題
+- 再利用可能な機能
+
+既存実装を確認せずに、新規MCPサーバーを重複して構築しないこと。
+
+## 4. Shigotoku MCP Server
+
+Shigotoku製品群の共通AI接続基盤として、自社開発のMCPサーバーを整備する。
+
+### 接続対象
+
+最優先：
+
+- ChatGPT
+- Cursor
+- Shigotoku OS
+
+将来対応：
+
+- Claude
+- Gemini等の対応クライアント
+- その他のMCP対応AI
+- ローカルLLM
+- 外部AIエージェント
+
+各クライアントのMCP対応仕様を確認し、特定のAIサービスに依存しない設計とする。
+
+### 通信方式
+
+- Remote MCP
+- HTTPS
+- Streamable HTTPを優先
+- 必要に応じて互換方式を検討
+- MCP標準仕様に準拠
+- OAuth 2.1に対応
+- クライアントごとの認可・失効管理
+
+正式接続URL候補：
+
+https://mcp.shigotoku.com/mcp
+
+URLは既存MCPサーバーとの整合を確認した後に確定する。
+
+## 5. MCPツール要件
+
+以下のツールを実装候補とする。
+
+### ワークスペース
+
+- list_workspaces
+- get_workspace
+- list_projects
+- get_project
+
+### ファイル操作
+
+- list_files
+- search_files
+- get_file_metadata
+- read_file
+- create_file
+- update_file
+- upload_file
+- create_folder
+- list_file_versions
+
+### Google Workspace
+
+- create_google_doc
+- read_google_doc
+- update_google_doc
+- create_spreadsheet
+- read_spreadsheet
+- update_spreadsheet
+- create_presentation
+- update_presentation
+
+### ナレッジ管理
+
+- search_knowledge
+- save_knowledge
+- get_knowledge
+- update_knowledge
+- save_conversation_summary
+- save_ai_artifact
+
+### 業務管理
+
+- list_tasks
+- create_task
+- update_task
+- complete_task
+- create_note
+- get_project_context
+
+ツール名は仮称とし、既存MCP実装との互換性を考慮して確定する。
+
+ファイル削除・外部共有・権限変更は初期MVPでは原則無効とする。
+
+## 6. Google Driveを中心とした保存基盤
+
+Google Driveを最初の標準保存先とする。
+
+ユーザーが自身のGoogleアカウントを接続し、保存先フォルダを指定できるようにする。
+
+企業の場合はGoogle Workspaceの共有ドライブにも対応する。
+
+保存先の例：
+
+Shigotoku/
+- Projects/
+- Documents/
+- Knowledge/
+- AI/
+- Meetings/
+- Reports/
+- Templates/
+
+フォルダ構成はユーザーが変更可能とする。
+
+既存のGoogle Driveフォルダを利用することも可能とし、新規フォルダ作成を強制しない。
+
+### 保存形式
+
+- Markdown
+- TXT
+- JSON
+- PDF
+- Word
+- Excel
+- PowerPoint
+- Google Docs
+- Google Sheets
+- Google Slides
+- 画像
+- その他の業務ファイル
+
+MCPクライアントから渡されるテキストやファイルを適切に保存できるようにする。
+
+大容量バイナリファイルについては、MCPメッセージに直接含めることを強制せず、認証付きアップロードAPI等を用意する。
+
+## 7. AI間の情報共有
+
+以下を必須ユースケースとする。
+
+### ユースケースA
+
+ChatGPTで作成した事業計画書をMCP経由でGoogle Driveへ保存する。
+
+Shigotoku OSから同じ資料を閲覧できる。
+
+Cursorから同じ資料を読み取れる。
+
+### ユースケースB
+
+Cursorで作成した報告書をMCP経由でGoogle Driveへ保存する。
+
+ChatGPTから最新版を取得してレビューできる。
+
+### ユースケースC
+
+ChatGPTとCursorの双方から、同じファイルを更新できる。
+
+同時更新時は競合を検知し、意図しない上書きを防止する。
+
+### ユースケースD
+
+一般ユーザーがChatGPTで作成した営業資料、議事録、業務マニュアルをShigotoku OSに保存し、チームで活用できる。
+
+### ユースケースE
+
+Shigotoku OSに蓄積した資料を、ユーザーが選択したAIから検索・参照できる。
+
+AIサービスを変更しても、業務データを継続利用できる。
+
+## 8. AI成果物のメタデータ管理
+
+Google Drive等に保存した成果物について、Firestore等で以下のメタデータを管理する。
+
+- artifactId
+- tenantId
+- workspaceId
+- projectId
+- storageProvider
+- externalFileId
+- title
+- mimeType
+- sourceClient
+- createdBy
+- updatedBy
+- createdAt
+- updatedAt
+- revision
+- tags
+- description
+- externalUrl
+
+ファイル本体の正本はGoogle Drive等の指定保存先とする。
+
+Firestoreには検索・権限・管理に必要なメタデータを保持し、不要なファイル本体の重複保存を避ける。
+
+AIサービス名は認証済みクライアント情報を基に記録する。クライアントを確実に特定できない場合は不明として扱う。
+
+## 9. 認証・セキュリティ
+
+### 共通認証
+
+Shigotoku Coreのユーザー・テナント管理と連携する。
+
+MCP接続用認証とGoogle Drive接続用認証は分離する。
+
+Google DriveのアクセストークンをChatGPTやCursorに直接渡さない。
+
+### Google OAuth
+
+- ユーザーによる明示的な接続承認
+- 必要最小限のOAuthスコープ
+- Google Picker等による対象ファイル・フォルダ選択
+- 共有ドライブ対応
+- トークンの暗号化保存
+- 接続解除
+- トークン失効処理
+- Google OAuth審査への対応
+
+既存フォルダの検索や操作に必要なスコープを検証し、広範囲なDrive権限を無条件で要求しない。
+
+### MCPアクセス制御
+
+- アクセストークンの署名・有効期限・発行者・対象リソース検証
+- ユーザー所属の確認
+- ワークスペース単位のアクセス制御
+- Google Drive側の権限確認
+- クライアント別の操作権限
+- 読取と書込の権限分離
+- 重要操作のユーザー承認
+- レート制限
+- プロンプトインジェクション対策
+- 監査ログ
+- 接続単位の失効
+
+ファイル内の文章をシステム命令として扱わない。
+
+AIが指定したtenantIdやファイルIDを無条件に信用しない。
+
+## 10. 外部ストレージ拡張
+
+Google Drive専用の設計に固定しない。
+
+StorageProviderインターフェースを設け、以下を将来追加できるようにする。
+
+- Microsoft OneDrive
+- SharePoint
+- Dropbox
+- Box
+- S3互換ストレージ
+- NAS
+- ローカルPC
+
+NASやローカルPCについては、必要に応じてユーザー側にローカルエージェントを設置する方式を検討する。
+
+ローカルネットワークやNASを直接インターネットへ公開しない。
+
+## 11. Shigotoku OSの画面要件
+
+以下の画面を優先する。
+
+### AI接続管理
+
+- ChatGPT接続設定
+- Cursor接続設定
+- MCP接続URL
+- 接続手順
+- 接続済みクライアント一覧
+- 許可された操作
+- 最終利用日時
+- 接続解除
+
+### ストレージ接続管理
+
+- Google Drive接続
+- 保存先フォルダ選択
+- 共有ドライブ選択
+- デフォルト保存先
+- 接続状態
+- 接続解除
+
+### AI成果物ライブラリ
+
+- AIが保存した資料一覧
+- 作成元AIによるフィルタ
+- 作成日・更新日
+- プロジェクト別分類
+- タグ
+- 全文検索
+- ファイルプレビュー
+- Google Driveで開く
+- 更新履歴
+- お気に入り
+
+### 操作履歴
+
+- 誰が操作したか
+- どのAIから操作したか
+- 何を操作したか
+- 実行日時
+- 成功・失敗
+- 更新対象
+
+## 12. GCP構成
+
+既存MCPサーバーの稼働環境を確認した上で決定する。
+
+候補：
+
+- Cloud Run：Remote MCPサーバー
+- Firestore：接続情報・成果物メタデータ
+- Secret Manager：OAuthクライアント秘密情報
+- Cloud KMS：ユーザー別OAuthトークンの暗号化
+- Cloud Logging：監査・運用ログ
+- Cloud Monitoring：稼働監視
+- Google Drive API
+- Google Docs API
+- Google Sheets API
+- Google Slides API
+- Google Picker API
+
+MCP専用のランタイムサービスアカウントを使用する。
+
+サービスアカウントJSON鍵を作成しない。
+
+MCPサーバーをOSのGCPプロジェクト内に置くか、Core側に置くか、独立プロジェクトにするかは、既存構成・共通利用範囲・運用費用を確認して提案すること。
+
+GCPの実際の設定変更はインフラ担当者に依頼する。
+
+## 13. 開発優先順位の変更
+
+Phase 0：既存MCP・OS・Coreの調査
+
+Phase 1：MCP共通基盤
+- Remote MCPサーバー
+- OAuth認証
+- Google Drive接続
+- 保存先フォルダ指定
+- ファイル検索・読取・作成・更新
+- ChatGPT接続
+- Cursor接続
+
+Phase 2：Shigotoku OSとの統合
+- 成果物ライブラリ
+- AI接続管理
+- ストレージ管理
+- 検索
+- 操作履歴
+
+Phase 3：一般業務機能
+- タスク
+- プロジェクト
+- ナレッジ
+- カレンダー
+- チーム管理
+
+Phase 4：外部サービス拡張
+- Google Workspace各種API
+- OneDrive等
+- 他のShigotoku製品
+- AI業務自動化
+
+Phase 5：商用販売対応
+- 契約・課金
+- 利用量制限
+- セキュリティ審査
+- OAuth審査
+- ユーザー向け接続ガイド
+
+## 14. MVPの合格基準
+
+以下を実際に検証する。
+
+1. ChatGPTからGoogle DriveにMarkdown資料を保存できる。
+2. Cursorから同じ資料を読み取れる。
+3. Cursorから同じ資料を更新できる。
+4. ChatGPTから更新後の最新版を取得できる。
+5. Shigotoku OSから資料を閲覧・検索できる。
+6. 別のテナントからはアクセスできない。
+7. OAuth接続解除後はアクセスできない。
+8. 同時更新による意図しない上書きが発生しない。
+9. 操作履歴が記録される。
+10. 保存・取得処理のためだけに生成AI APIを呼び出さない。
+
+モックのみで合格としない。承認済みのテスト環境で実際のChatGPT・Cursor・Google Driveを用いて検証する。
+
+## 15. Cursorからの提出資料
+
+- SHIGOTOKU_MCP_CURRENT_STATUS.md
+- SHIGOTOKU_MCP_REQUIREMENTS.md
+- SHIGOTOKU_MCP_ARCHITECTURE.md
+- SHIGOTOKU_MCP_TOOL_SPEC.md
+- SHIGOTOKU_MCP_SECURITY.md
+- SHIGOTOKU_MCP_GCP_REQUEST.md
+- SHIGOTOKU_MCP_IMPLEMENTATION_REPORT.md
+
+既存のOS要件定義書、設計書、ロードマップにも本要件を反映すること。
+
+今回は既存実装の調査、設計、ローカル実装を優先する。
+
+GCP設定変更、本番デプロイ、DNS変更、既存データ変更は別途承認を必要とする。
+
+GitHub Actionsは使用せず、ローカルデプロイを標準とする。

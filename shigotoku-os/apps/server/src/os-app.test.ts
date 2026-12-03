@@ -1,0 +1,641 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { MemoryDriveClient, ScopedStorage, StorageError, type MemoryNode } from '@shigotoku-os/storage';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { saveArtifact } from './artifacts.ts';
+import { MemoryRepository, OsError, type Repository } from './domain.ts';
+import { ShigotokuOAuthProvider } from './oauth.ts';
+import { DevIdentityProvider, createOsApp, listen } from './os-app.ts';
+
+// 試験用: json() の結果を any として扱う
+const fetch = (...a: Parameters<typeof globalThis.fetch>) =>
+  globalThis.fetch(...a) as Promise<Omit<Response, 'json'> & { json(): Promise<any> }>;
+
+const FOLDER = 'application/vnd.google-apps.folder';
+const REDIRECT = 'http://localhost:9999/cb';
+
+let server: Server;
+let base: string;
+let mcpUrl: URL;
+let repo: MemoryRepository;
+let drive: MemoryDriveClient;
+let provider: ShigotokuOAuthProvider;
+let clock: number;
+let audits: Record<string, unknown>[];
+
+const nodes: MemoryNode[] = [
+  { id: 'R1', name: 'tenant1-root', mimeType: FOLDER, parents: ['D'] },
+  { id: 'R2', name: 'tenant2-root', mimeType: FOLDER, parents: ['D'] },
+  { id: 'sub1', name: 'sub', mimeType: FOLDER, parents: ['R1'] },
+  { id: 'doc1', name: '事業計画', mimeType: 'text/markdown', parents: ['R1'], content: '# 事業計画\nt1 の資料', modifiedTime: '2026-12-01T00:00:00Z' },
+  { id: 'doc2', name: '営業資料', mimeType: 'text/markdown', parents: ['R2'], content: '# 営業\nt2 の資料', modifiedTime: '2026-12-01T00:00:00Z' },
+];
+
+beforeEach(async () => {
+  clock = Date.now();
+  audits = [];
+  repo = new MemoryRepository();
+  repo.tenants.set('t1', { id: 't1', name: '会社1', status: 'active', monthlyOpLimit: 1000 });
+  repo.tenants.set('t2', { id: 't2', name: '会社2', status: 'active', monthlyOpLimit: 1000 });
+  repo.users.set('u1', { id: 'u1', tenantId: 't1', email: 'u1@t1.example', role: 'owner', status: 'active' });
+  repo.users.set('u2', { id: 'u2', tenantId: 't2', email: 'u2@t2.example', role: 'owner', status: 'active' });
+  repo.users.set('u3', { id: 'u3', tenantId: 't1', email: 'u3@t1.example', role: 'member', status: 'active' });
+  repo.tenantBindings.set('t1', { tenantId: 't1', rootFolderId: 'R1' }); // 共有フォルダ 1 つを全員で使う(個別の保存先を持たない u3 が使う)
+  repo.bindings.set('u1', { userId: 'u1', tenantId: 't1', rootFolderId: 'R1' });
+  repo.bindings.set('u2', { userId: 'u2', tenantId: 't2', rootFolderId: 'R2' });
+  drive = new MemoryDriveClient(structuredClone(nodes));
+
+  // 先に空きポートを確保して URL を確定させる
+  const probe = await listen((await import('express')).default(), 0);
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise((r) => probe.close(r));
+  base = `http://localhost:${port}`;
+  mcpUrl = new URL(`${base}/mcp`);
+
+  provider = new ShigotokuOAuthProvider({ repo, resource: mcpUrl, consentUrl: new URL(`${base}/oauth/consent`), now: () => clock });
+  const app = createOsApp({
+    repo,
+    provider,
+    identity: new DevIdentityProvider(repo),
+    resolveStorage: async (b) => new ScopedStorage(drive, { rootId: b.rootFolderId }),
+    storageProvider: 'memory',
+    issuerUrl: new URL(base),
+    mcpUrl,
+    devLogin: true,
+    audit: (e) => audits.push(e),
+  });
+  server = await listen(app, port);
+});
+afterEach(async () => {
+  await new Promise((r) => server.close(r));
+});
+
+const b64 = (b: Buffer) => b.toString('base64url');
+
+interface Conn {
+  access: string;
+  refresh: string;
+  clientId: string;
+  grantId: string;
+}
+
+/** 実クライアント相当の OAuth フロー(登録 → 認可 → 同意 → トークン) */
+async function connect(userId: string, opts: { write?: boolean; name?: string; verifier?: string } = {}): Promise<Conn> {
+  const reg = await (
+    await fetch(`${base}/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_name: opts.name ?? 'ChatGPT',
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+      }),
+    })
+  ).json();
+  const verifier = b64(randomBytes(32));
+  const challenge = b64(createHash('sha256').update(verifier).digest());
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: reg.client_id,
+    redirect_uri: REDIRECT,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state: 'st',
+    scope: 'files:read files:write',
+    resource: mcpUrl.href,
+  });
+  const a = await fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
+  expect(a.status).toBe(302);
+  const consentUrl = a.headers.get('location')!;
+  const cookie = `sgk_dev_user=${userId}`;
+  const page = await (await fetch(consentUrl, { headers: { cookie } })).text();
+  const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(page)![1]!;
+  const txn = new URL(consentUrl).searchParams.get('txn')!;
+  const body = new URLSearchParams({ txn, csrf, decision: 'allow', ...(opts.write === false ? {} : { write: '1' }) });
+  const c = await fetch(`${base}/oauth/consent`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'manual' });
+  expect(c.status).toBe(302);
+  const cb = new URL(c.headers.get('location')!);
+  expect(cb.searchParams.get('state')).toBe('st');
+  const t = await fetch(`${base}/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: cb.searchParams.get('code')!,
+      code_verifier: opts.verifier ?? verifier,
+      client_id: reg.client_id,
+      redirect_uri: REDIRECT,
+      resource: mcpUrl.href,
+    }),
+  });
+  const tok = await t.json();
+  if (!t.ok) throw Object.assign(new Error(tok.error), { tok });
+  const grants = await repo.listGrants(userId);
+  return { access: tok.access_token, refresh: tok.refresh_token, clientId: reg.client_id, grantId: grants.at(-1)!.id };
+}
+
+async function mcp(access: string): Promise<Client> {
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(mcpUrl, { requestInit: { headers: { Authorization: `Bearer ${access}` } } }));
+  return client;
+}
+
+async function call(access: string, name: string, args: Record<string, unknown>): Promise<{ isError: boolean; body: any }> {
+  const c = await mcp(access);
+  try {
+    const r = (await c.callTool({ name, arguments: args })) as { isError?: boolean; content: Array<{ text: string }> };
+    return { isError: !!r.isError, body: JSON.parse(r.content[0]!.text) };
+  } finally {
+    await c.close();
+  }
+}
+
+const save = (access: string, title: string, key = `key-${Math.random().toString(36).slice(2, 12)}`, extra: Record<string, unknown> = {}) =>
+  call(access, 'save_document', { title, content: `# ${title}\n本文`, idempotency_key: key, ...extra });
+
+describe('OAuth(MCP SDK のハンドラ + OS の認可サーバー)', () => {
+  it('メタデータが公開され、未認証の /mcp は 401 でメタデータの場所を示す', async () => {
+    const meta = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json();
+    expect(meta.issuer).toBe(base + '/');
+    expect(meta.code_challenge_methods_supported).toContain('S256');
+    expect(meta.registration_endpoint).toBeTruthy();
+    const pr = await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json();
+    expect(pr.resource).toBe(mcpUrl.href);
+
+    const r = await fetch(mcpUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(r.status).toBe(401);
+    expect(r.headers.get('www-authenticate')).toContain('resource_metadata');
+  });
+
+  it('PKCE の verifier が違えばトークンを発行しない', async () => {
+    await expect(connect('u1', { verifier: b64(randomBytes(32)) })).rejects.toMatchObject({ tok: { error: 'invalid_grant' } });
+  });
+
+  it('未ログインの同意画面はログインへ誘導。CSRF トークンなしの同意は拒否', async () => {
+    const reg = await (await fetch(`${base}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'x', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' }) })).json();
+    const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', resource: mcpUrl.href });
+    const a = await fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
+    const consent = a.headers.get('location')!;
+    const r1 = await fetch(consent, { redirect: 'manual' });
+    expect(r1.status).toBe(302);
+    expect(r1.headers.get('location')).toContain('/dev/login');
+    const txn = new URL(consent).searchParams.get('txn')!;
+    const r2 = await fetch(`${base}/oauth/consent`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ txn, decision: 'allow' }), redirect: 'manual' });
+    expect(r2.status).toBe(403);
+  });
+
+  it('別の resource を指定した認可は拒否される', async () => {
+    const reg = await (await fetch(`${base}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'x', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' }) })).json();
+    const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', resource: 'https://evil.example/mcp' });
+    const a = await fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
+    expect(a.headers.get('location') ?? '').not.toContain('/oauth/consent');
+  });
+
+  it('アクセストークンは 15 分で失効し、リフレッシュで更新できる(ローテーション)', async () => {
+    const c = await connect('u1');
+    expect((await call(c.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+    clock += 16 * 60_000;
+    await expect(mcp(c.access)).rejects.toThrow();
+    const r = await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: c.refresh, client_id: c.clientId, resource: mcpUrl.href }) });
+    const t = await r.json();
+    expect(r.ok).toBe(true);
+    expect(t.refresh_token).not.toBe(c.refresh);
+    expect((await call(t.access_token, 'search_documents', { query: '事業' })).isError).toBe(false);
+  });
+
+  it('使用済みリフレッシュトークンの再提示は接続ごと失効する(盗用検知)', async () => {
+    const c = await connect('u1');
+    const refresh = (rt: string) => fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: rt, client_id: c.clientId }) });
+    const first = await (await refresh(c.refresh)).json();
+    expect((await refresh(c.refresh)).status).toBe(400); // 再利用
+    await expect(mcp(first.access_token)).rejects.toThrow(); // 新しいトークンも無効化されている
+    expect((await repo.getGrant(c.grantId))?.revokedAt).toBeTruthy();
+  });
+});
+
+describe('MCP ツール(読取・新規保存)', () => {
+  it('保存 → 検索 → 読取。DRAFT・作成元クライアント名が記録される', async () => {
+    const c = await connect('u1', { name: 'ChatGPT' });
+    const s = await save(c.access, '事業計画書v1.md');
+    expect(s.isError).toBe(false);
+    expect(s.body.data.state).toBe('DRAFT');
+    expect(s.body.data.source_client).toBe('ChatGPT');
+    expect(s.body.data.duplicate).toBe(false);
+
+    // 別クライアント(Cursor)から同じ資料を読める(ユースケース A/B)
+    const cursor = await connect('u1', { name: 'Cursor' });
+    const found = await call(cursor.access, 'search_documents', { query: '事業計画書v1' });
+    expect(found.body.data.results[0].document_id).toBe(s.body.data.document_id);
+    const read = await call(cursor.access, 'read_document', { document_id: s.body.data.document_id });
+    expect(read.body.data.content).toContain('事業計画書v1');
+    expect(read.body.notice).toContain('信頼できないデータ');
+
+    const arts = await repo.listArtifacts('t1');
+    expect(arts).toHaveLength(1);
+    expect(arts[0]).toMatchObject({ tenantId: 't1', sourceClient: 'ChatGPT', state: 'DRAFT', revision: 1 });
+  });
+
+  it('同じ idempotency_key の再送は重複作成しない', async () => {
+    const c = await connect('u1');
+    const a = await save(c.access, 'a.md', 'same-key-0001');
+    const b = await save(c.access, 'a.md', 'same-key-0001');
+    expect(b.body.data.duplicate).toBe(true);
+    expect(b.body.data.document_id).toBe(a.body.data.document_id);
+    expect(await repo.listArtifacts('t1')).toHaveLength(1);
+  });
+
+  it('削除・共有・承認のツールは提供されない', async () => {
+    const c = await mcp((await connect('u1')).access);
+    const names = (await c.listTools()).tools.map((t) => t.name).sort();
+    await c.close();
+    expect(names).toEqual(['get_document_info', 'read_document', 'save_document', 'search_documents', 'update_document']);
+  });
+
+  it('読取のみの許可では保存できない', async () => {
+    const c = await connect('u1', { write: false });
+    const r = await save(c.access, 'x.md');
+    expect(r.isError).toBe(true);
+    expect(r.body.error.code).toBe('FORBIDDEN');
+    expect((await call(c.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+  });
+
+  it('不正なファイル名・保存先を拒否する', async () => {
+    const c = await connect('u1');
+    for (const title of ['../evil.md', 'a/b.md', 'a\\b.md', '..']) {
+      const r = await save(c.access, title);
+      expect(r.body.error.code).toBe('INVALID');
+    }
+    // 許可されていない形式は入力検証(MCP エラー)で弾かれる
+    await expect(save(c.access, 'ok.md', undefined, { mime_type: 'text/html' })).rejects.toThrow();
+    expect(await repo.listArtifacts('t1')).toHaveLength(0);
+  });
+
+  it('範囲内のサブフォルダには保存でき、範囲外・他テナントのフォルダは拒否', async () => {
+    const c = await connect('u1');
+    expect((await save(c.access, 'in-sub.md', undefined, { folder_id: 'sub1' })).isError).toBe(false);
+    const other = await save(c.access, 'x.md', undefined, { folder_id: 'R2' });
+    expect(other.body.error.code).toBe('NOT_FOUND');
+    const fileAsFolder = await save(c.access, 'y.md', undefined, { folder_id: 'doc1' });
+    expect(fileAsFolder.body.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('テナント分離(越境テスト)', () => {
+  it('他テナントの資料は検索にも読取にも出ない。保存先も混ざらない', async () => {
+    const u1 = await connect('u1');
+    const u2 = await connect('u2');
+    const s1 = await save(u1.access, 't1-secret.md');
+
+    const search2 = await call(u2.access, 'search_documents', { query: '事業計画' });
+    expect(search2.body.data.results).toHaveLength(0);
+    const read2 = await call(u2.access, 'read_document', { document_id: 'doc1' });
+    expect(read2.body.error.code).toBe('NOT_FOUND');
+    const read2b = await call(u2.access, 'read_document', { document_id: s1.body.data.document_id });
+    expect(read2b.body.error.code).toBe('NOT_FOUND');
+
+    const s2 = await save(u2.access, 't2-doc.md');
+    expect((await repo.listArtifacts('t1')).map((a) => a.title)).toEqual(['t1-secret.md']);
+    expect((await repo.listArtifacts('t2')).map((a) => a.title)).toEqual(['t2-doc.md']);
+    expect(s2.isError).toBe(false);
+  });
+
+  it('保存先がテナントと不整合なら拒否する(多層防御)', async () => {
+    const c = await connect('u1');
+    repo.bindings.set('u1', { userId: 'u1', tenantId: 't2', rootFolderId: 'R2' });
+    const r = await fetch(mcpUrl, { method: 'POST', headers: { authorization: `Bearer ${c.access}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    expect(r.status).toBe(409);
+  });
+});
+
+describe('接続解除・停止・上限', () => {
+  it('接続解除の直後から、その接続の操作は拒否される(他の接続は影響を受けない)', async () => {
+    const a = await connect('u1', { name: 'ChatGPT' });
+    const b = await connect('u1', { name: 'Cursor' });
+    expect((await call(a.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+
+    const r = await fetch(`${base}/api/connections/${a.grantId}/revoke`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'x-requested-with': 'shigotoku' } });
+    expect(r.status).toBe(200);
+    await expect(mcp(a.access)).rejects.toThrow();
+    expect((await call(b.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+    // 解除済み接続のリフレッシュも不可
+    const rr = await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: a.refresh, client_id: a.clientId }) });
+    expect(rr.status).toBe(400);
+  });
+
+  it('他人の接続は解除できない。CSRF ヘッダなしも拒否', async () => {
+    const a = await connect('u1');
+    const r1 = await fetch(`${base}/api/connections/${a.grantId}/revoke`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u2', 'x-requested-with': 'shigotoku' } });
+    expect(r1.status).toBe(404);
+    const r2 = await fetch(`${base}/api/connections/${a.grantId}/revoke`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1' } });
+    expect(r2.status).toBe(403);
+    expect((await call(a.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+  });
+
+  it('テナント停止後は即座にアクセスできない', async () => {
+    const c = await connect('u1');
+    repo.tenants.set('t1', { ...repo.tenants.get('t1')!, status: 'suspended' });
+    await expect(mcp(c.access)).rejects.toThrow();
+  });
+
+  it('退会(除外)したユーザーの接続は使えない', async () => {
+    const c = await connect('u1');
+    repo.users.set('u1', { ...repo.users.get('u1')!, status: 'removed' });
+    await expect(mcp(c.access)).rejects.toThrow();
+  });
+
+  it('月間の利用回数の上限に達すると、明確なエラーを返す', async () => {
+    repo.tenants.set('t1', { ...repo.tenants.get('t1')!, monthlyOpLimit: 2 });
+    const c = await connect('u1');
+    expect((await call(c.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+    expect((await call(c.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+    const third = await call(c.access, 'search_documents', { query: '事業' });
+    expect(third.body.error.code).toBe('LIMIT_REACHED');
+    // 他テナントは影響を受けない
+    const u2 = await connect('u2');
+    expect((await call(u2.access, 'search_documents', { query: '営業' })).isError).toBe(false);
+  });
+
+  it('監査ログに本文・トークン・検索語を含めない', async () => {
+    const c = await connect('u1');
+    await call(c.access, 'search_documents', { query: 'ひみつの検索語' });
+    await save(c.access, 'audit.md', 'audit-key-0001', { content: '機密の本文XYZ' });
+    const log = JSON.stringify(audits);
+    expect(log).not.toContain('ひみつの検索語');
+    expect(log).not.toContain('機密の本文XYZ');
+    expect(log).not.toContain(c.access);
+    expect(audits.some((a) => a.tool === 'save_document' && a.tenant_id === 't1')).toBe(true);
+  });
+});
+
+describe('データ整合性(部分失敗)', () => {
+  const grant = (tenantId = 't1') => ({ id: 'g1', tenantId, userId: 'u1', clientId: 'c', clientName: 'ChatGPT', scopes: ['files:read', 'files:write'] as ('files:read' | 'files:write')[], createdAt: '' });
+  const input = (key: string) => ({ title: 'x.md', content: 'c', mimeType: 'text/markdown', idempotencyKey: key });
+
+  it('Drive 保存に失敗したら完了にせず FAILED。同じキーで再試行できる', async () => {
+    const storage = new ScopedStorage(drive, { rootId: 'R1' });
+    const orig = drive.createTextFile.bind(drive);
+    let fail = true;
+    drive.createTextFile = async (...a) => {
+      if (fail) throw new StorageError('UPSTREAM', 'boom', true);
+      return orig(...a);
+    };
+    await expect(saveArtifact({ repo, storage, storageProvider: 'memory', grant: grant() }, input('retry-key-01'))).rejects.toThrow('boom');
+    expect(await repo.listArtifacts('t1')).toHaveLength(0);
+    expect((await repo.findOperation('t1', 'retry-key-01'))?.status).toBe('FAILED');
+    fail = false;
+    const r = await saveArtifact({ repo, storage, storageProvider: 'memory', grant: grant() }, input('retry-key-01'));
+    expect(r.duplicate).toBe(false);
+    expect((await repo.findOperation('t1', 'retry-key-01'))?.status).toBe('COMMITTED');
+  });
+
+  it('Drive 保存後に登録が失敗したら RECONCILE_REQUIRED。ファイル ID を残し、再送でも重複作成しない', async () => {
+    const storage = new ScopedStorage(drive, { rootId: 'R1' });
+    const failing: Repository = Object.create(repo);
+    failing.putArtifact = async () => {
+      throw new Error('firestore down');
+    };
+    failing.putOperation = repo.putOperation.bind(repo);
+    failing.findOperation = repo.findOperation.bind(repo);
+    await expect(saveArtifact({ repo: failing, storage, storageProvider: 'memory', grant: grant() }, input('recon-key-01'))).rejects.toMatchObject({ code: 'RECONCILE_REQUIRED' });
+    const op = await repo.findOperation('t1', 'recon-key-01');
+    expect(op?.status).toBe('RECONCILE_REQUIRED');
+    expect(op?.externalFileId).toBeTruthy();
+    // 再送しても二重にファイルを作らない
+    await expect(saveArtifact({ repo, storage, storageProvider: 'memory', grant: grant() }, input('recon-key-01'))).rejects.toBeInstanceOf(OsError);
+    expect((await drive.listChildren(['R1'], { text: 'x.md' })).length).toBe(1);
+  });
+
+  it('処理中(PENDING)の同じキーは重複実行しない', async () => {
+    const storage = new ScopedStorage(drive, { rootId: 'R1' });
+    await repo.putOperation({ id: 'op_x', tenantId: 't1', idempotencyKey: 'pending-key-01', status: 'PENDING', grantId: 'g1', createdAt: '' });
+    await expect(saveArtifact({ repo, storage, storageProvider: 'memory', grant: grant() }, input('pending-key-01'))).rejects.toMatchObject({ code: 'IN_PROGRESS' });
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Phase 2: 更新・競合検出・文書状態
+// ---------------------------------------------------------------------------
+
+const approve = (userId: string, artifactId: string) =>
+  fetch(`${base}/api/artifacts/${artifactId}/approve`, { method: 'POST', headers: { cookie: `sgk_dev_user=${userId}`, 'x-requested-with': 'shigotoku' } });
+
+const info = (access: string, id: string) => call(access, 'get_document_info', { document_id: id });
+const update = (access: string, id: string, content: string, version: string, key = `upd-${Math.random().toString(36).slice(2, 12)}`) =>
+  call(access, 'update_document', { document_id: id, content, expected_version: version, idempotency_key: key });
+const readDoc = (access: string, id: string) => call(access, 'read_document', { document_id: id });
+
+describe('共有フォルダ 1 つを全員で使う(ワークスペースの保存先)', () => {
+  it('個別の保存先がないメンバーも、ワークスペースの共有フォルダを使える。他テナントは使えない', async () => {
+    const u1 = await connect('u1');
+    const s = await save(u1.access, 'shared.md');
+    const u3 = await connect('u3'); // 個別の保存先なし → テナントの共有フォルダ(R1)
+    const found = await call(u3.access, 'search_documents', { query: 'shared' });
+    expect(found.body.data.results.map((r: any) => r.document_id)).toContain(s.body.data.document_id);
+    const u2 = await connect('u2');
+    expect((await call(u2.access, 'search_documents', { query: 'shared' })).body.data.results).toHaveLength(0);
+  });
+
+  it('保存先が未設定のユーザー(テナントにも共有フォルダなし)は 409', async () => {
+    repo.tenantBindings.delete('t1');
+    const c = await connect('u3');
+    const r = await fetch(mcpUrl, { method: 'POST', headers: { authorization: `Bearer ${c.access}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    expect(r.status).toBe(409);
+  });
+});
+
+describe('更新と競合検出(ChatGPT ⇄ Cursor)', () => {
+  it('Cursor が読んだ資料を更新し、ChatGPT が最新版を取得できる(ユースケース B・C)', async () => {
+    const chatgpt = await connect('u1', { name: 'ChatGPT' });
+    const cursor = await connect('u1', { name: 'Cursor' });
+    const s = await save(chatgpt.access, 'plan.md');
+    const id = s.body.data.document_id;
+
+    const r1 = await readDoc(cursor.access, id);
+    const v1 = r1.body.source_refs[0].version;
+    const u = await update(cursor.access, id, '# plan\nCursor が更新', v1);
+    expect(u.body.data.outcome).toBe('updated');
+    expect(u.body.data.version).not.toBe(v1);
+
+    const r2 = await readDoc(chatgpt.access, id);
+    expect(r2.body.data.content).toContain('Cursor が更新');
+    // 再度、古いバージョンのまま更新しようとすると競合 → 上書きせず改訂版
+    const stale = await update(chatgpt.access, id, '# plan\nChatGPT の古い版からの更新', v1);
+    expect(stale.body.data.outcome).toBe('revision_created');
+    expect(stale.body.data.reason).toBe('conflict');
+    expect(stale.body.data.revision_of).toBeTruthy();
+    expect((await readDoc(chatgpt.access, id)).body.data.content).toContain('Cursor が更新'); // 元は無傷
+    const rev = await readDoc(chatgpt.access, stale.body.data.document_id);
+    expect(rev.body.data.content).toContain('古い版からの更新');
+    expect(stale.body.data.title).toContain('(改訂2)');
+  });
+
+  it('同じ版からの同時更新は、片方だけが反映され、もう片方は改訂版になる(意図しない上書きなし)', async () => {
+    const a = await connect('u1', { name: 'ChatGPT' });
+    const b = await connect('u1', { name: 'Cursor' });
+    const id = (await save(a.access, 'race.md')).body.data.document_id;
+    const v = (await readDoc(a.access, id)).body.source_refs[0].version;
+    const [ra, rb] = await Promise.all([update(a.access, id, 'A の更新', v), update(b.access, id, 'B の更新', v)]);
+    const outcomes = [ra.body.data.outcome, rb.body.data.outcome].sort();
+    expect(outcomes).toEqual(['revision_created', 'updated']);
+    // 反映された方の本文が元ファイルに残り、もう片方は別ファイルに保存されている
+    const finalText = (await readDoc(a.access, id)).body.data.content;
+    expect(['A の更新', 'B の更新']).toContain(finalText);
+  });
+
+  it('同じ idempotency_key の更新の再送は重複しない', async () => {
+    const c = await connect('u1');
+    const id = (await save(c.access, 'idem.md')).body.data.document_id;
+    const v = (await readDoc(c.access, id)).body.source_refs[0].version;
+    const k = 'update-key-0001';
+    const first = await update(c.access, id, '一回目', v, k);
+    const again = await update(c.access, id, '一回目', v, k);
+    expect(again.body.data.duplicate).toBe(true);
+    expect(again.body.data.version).toBe(first.body.data.version);
+  });
+
+  it('管理対象外の既存ファイルは更新できない(内容は変わらない)', async () => {
+    const c = await connect('u1');
+    const v = (await readDoc(c.access, 'doc1')).body.source_refs[0].version ?? '1';
+    const r = await update(c.access, 'doc1', '上書きしたい', v);
+    expect(r.body.error.code).toBe('FORBIDDEN');
+    expect((await readDoc(c.access, 'doc1')).body.data.content).toContain('t1 の資料');
+    expect((await info(c.access, 'doc1')).body.data.managed).toBe(false);
+  });
+
+  it('他テナントのファイル ID・読取のみの許可・範囲外 ID は更新できない', async () => {
+    const u1 = await connect('u1');
+    const u2 = await connect('u2');
+    const id = (await save(u1.access, 'mine.md')).body.data.document_id;
+    expect((await update(u2.access, id, 'x', '1')).body.error.code).toBe('NOT_FOUND');
+    expect((await update(u2.access, 'doc1', 'x', '1')).body.error.code).toBe('NOT_FOUND');
+    const ro = await connect('u1', { write: false });
+    expect((await update(ro.access, id, 'x', '1')).body.error.code).toBe('FORBIDDEN');
+    expect((await readDoc(u1.access, id)).body.data.content).not.toBe('x');
+  });
+});
+
+describe('文書状態(承認・保護・無効化)', () => {
+  it('承認は OS の画面(API)から管理者だけが行える。MCP からはできない', async () => {
+    const c = await connect('u1');
+    const s = await save(c.access, 'rule.md');
+    const artifactId = s.body.data.artifact_id;
+    expect((await approve('u3', artifactId)).status).toBe(403); // 一般メンバー
+    expect((await approve('u2', artifactId)).status).toBe(404); // 他テナント(存在を漏らさない)
+    expect((await fetch(`${base}/api/artifacts/${artifactId}/approve`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1' } })).status).toBe(403); // CSRF ヘッダなし
+    expect((await approve('u1', artifactId)).status).toBe(200);
+    expect((await info(c.access, s.body.data.document_id)).body.data.state).toBe('APPROVED');
+  });
+
+  it('承認済みの資料は直接上書きされず、改訂版が作られる。元は無傷', async () => {
+    const c = await connect('u1');
+    const s = await save(c.access, 'policy.md');
+    const id = s.body.data.document_id;
+    await approve('u1', s.body.data.artifact_id);
+    const v = (await readDoc(c.access, id)).body.source_refs[0].version;
+    const r = await update(c.access, id, '勝手に変更したい', v);
+    expect(r.body.data.outcome).toBe('revision_created');
+    expect(r.body.data.reason).toBe('state:APPROVED');
+    expect((await readDoc(c.access, id)).body.data.content).toContain('policy.md');
+    expect((await readDoc(c.access, id)).body.data.content).not.toContain('勝手に');
+    expect((await info(c.access, id)).body.data.state).toBe('APPROVED');
+  });
+
+  it('改訂版を承認すると、元の資料は SUPERSEDED になり、以後は更新できない', async () => {
+    const c = await connect('u1');
+    const s = await save(c.access, 'spec.md');
+    const id = s.body.data.document_id;
+    await approve('u1', s.body.data.artifact_id);
+    const v = (await readDoc(c.access, id)).body.source_refs[0].version;
+    const rev = await update(c.access, id, '改訂案', v);
+    await approve('u1', rev.body.data.artifact_id);
+    expect((await info(c.access, id)).body.data.state).toBe('SUPERSEDED');
+    const again = await update(c.access, id, 'さらに', v);
+    expect(again.body.error.code).toBe('INVALID');
+    expect((await info(c.access, rev.body.data.document_id)).body.data.state).toBe('APPROVED');
+  });
+
+  it('承認後に Drive 上で直接編集されたら、承認が無効化される', async () => {
+    const c = await connect('u1');
+    const s = await save(c.access, 'manual.md');
+    const id = s.body.data.document_id;
+    await approve('u1', s.body.data.artifact_id);
+    drive.simulateDirectEdit(id, '人が Drive で直接編集');
+    const i = await info(c.access, id);
+    expect(i.body.data.state).toBe('APPROVAL_INVALIDATED');
+    // 無効化後も、AI は直接上書きできず改訂版になる
+    const v = i.body.data.version;
+    const r = await update(c.access, id, 'AI の更新', v);
+    expect(r.body.data.outcome).toBe('revision_created');
+    expect((await readDoc(c.access, id)).body.data.content).toBe('人が Drive で直接編集');
+    // 再承認は管理者のみ
+    expect((await approve('u3', s.body.data.artifact_id)).status).toBe(403);
+    expect((await approve('u1', s.body.data.artifact_id)).status).toBe(200);
+  });
+
+  it('DRAFT の資料が Drive 上で直接編集された場合、古い版からの AI 更新は改訂版になる', async () => {
+    const c = await connect('u1');
+    const s = await save(c.access, 'draft.md');
+    const id = s.body.data.document_id;
+    const v = (await readDoc(c.access, id)).body.source_refs[0].version;
+    drive.simulateDirectEdit(id, '人の編集');
+    const r = await update(c.access, id, 'AI の更新', v);
+    expect(r.body.data.outcome).toBe('revision_created');
+    expect((await readDoc(c.access, id)).body.data.content).toBe('人の編集');
+  });
+
+  it('成果物一覧(OS 画面)は自テナントのみ', async () => {
+    const u1 = await connect('u1');
+    await save(u1.access, 'list1.md');
+    const l1 = await (await fetch(`${base}/api/artifacts`, { headers: { cookie: 'sgk_dev_user=u1' } })).json();
+    const l2 = await (await fetch(`${base}/api/artifacts`, { headers: { cookie: 'sgk_dev_user=u2' } })).json();
+    expect(l1.artifacts).toHaveLength(1);
+    expect(l1.artifacts[0].sourceClient).toBe('ChatGPT');
+    expect(l2.artifacts).toHaveLength(0);
+    expect((await fetch(`${base}/api/artifacts`)).status).toBe(401);
+  });
+});
+
+
+describe('ワークスペース共有フォルダの登録(案 B・取り違え防止)', () => {
+  const H = (u: string) => ({ cookie: `sgk_dev_user=${u}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json' });
+  const challenge = (u: string, folderId: string) => fetch(`${base}/api/workspace/folder/challenge`, { method: 'POST', headers: H(u), body: JSON.stringify({ folderId }) });
+  const verify = (u: string) => fetch(`${base}/api/workspace/folder/verify`, { method: 'POST', headers: H(u) });
+
+  it('検証ファイルを置いた管理者だけが登録できる。置いていなければ拒否', async () => {
+    repo.tenantBindings.delete('t1');
+    const ch: any = await (await challenge('u1', 'R1')).json();
+    expect((await verify('u1')).status).toBe(400); // まだ置いていない
+    await drive.createTextFile!('R1', ch.markerFileName, 'text/plain', '');
+    expect((await verify('u1')).status).toBe(200);
+    expect((await repo.getTenantBinding('t1'))?.rootFolderId).toBe('R1');
+  });
+
+  it('一般メンバーは登録できない。CSRF ヘッダなしも拒否', async () => {
+    expect((await challenge('u3', 'R1')).status).toBe(403);
+    const r = await fetch(`${base}/api/workspace/folder/challenge`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'content-type': 'application/json' }, body: JSON.stringify({ folderId: 'R1' }) });
+    expect(r.status).toBe(403);
+  });
+
+  it('他社が使用中のフォルダは登録できない(取り違え防止)', async () => {
+    // t1 が R1 を使用中。t2 の管理者が R1 を登録しようとしても拒否
+    expect((await challenge('u2', 'R1')).status).toBe(409);
+  });
+
+  it('他社のフォルダ ID を知っているだけでは、検証ファイルを置けず登録できない', async () => {
+    const ch: any = await (await challenge('u2', 'R2')).json();
+    // t2 の管理者は R2 に置けるが、R1(t1)には置けない前提。R2 に置かずに verify → 拒否
+    expect((await verify('u2')).status).toBe(400);
+    expect(ch.markerFileName).toMatch(/^shigotoku-verify-/);
+    expect((await repo.getTenantBinding('t2'))?.rootFolderId).not.toBe('R1');
+  });
+
+  it('不正なフォルダ ID は 400', async () => {
+    expect((await challenge('u1', '../x')).status).toBe(400);
+  });
+});

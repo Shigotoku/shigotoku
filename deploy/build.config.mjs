@@ -23,15 +23,22 @@ export const WRAPIT_LP_URL = 'https://shigotoku.com/wrapit';
 /** GA4 測定 ID（未設定時は計測タグを出力しない） */
 export const GA_MEASUREMENT_ID = process.env.PUBLIC_GA_MEASUREMENT_ID ?? '';
 
-/** BuzzIt + コーポレート（shigotoku-prod） */
+/**
+ * BuzzIt 専用（shigotoku-buzzit-prod）。旧 shigotoku-prod とは独立。
+ * Web API キーはコミットしない: ビルド時に環境変数 BUZZIT_FIREBASE_API_KEY で渡す
+ * （Firebase Console → プロジェクト設定 → Web アプリ。GitHub Environment の変数として保持）。
+ */
 export const BUZZIT_FIREBASE = {
-  apiKey: 'AIzaSyAMxl7Co5d5Kj52qt_Gh716Tob80f3qUTE',
-  authDomain: 'shigotoku-prod.firebaseapp.com',
-  projectId: 'shigotoku-prod',
-  storageBucket: 'shigotoku-prod.firebasestorage.app',
-  messagingSenderId: '750163975008',
-  appId: '1:750163975008:web:d494d629951bfb05311c05',
+  apiKey: process.env.BUZZIT_FIREBASE_API_KEY ?? '',
+  authDomain: 'shigotoku-buzzit-prod.firebaseapp.com',
+  projectId: 'shigotoku-buzzit-prod',
+  storageBucket: 'shigotoku-buzzit-prod.firebasestorage.app',
+  messagingSenderId: '194095220768',
+  appId: '1:194095220768:web:51d367e6724d17b54f1445',
 };
+
+/** BuzzIt アプリ専用 GA4（コーポレート/LP の GA_MEASUREMENT_ID とは別。プロパティ 567004739） */
+export const BUZZIT_GA_MEASUREMENT_ID = 'G-JD9J8PELR8';
 
 /** ランウィズ専用（shigotoku-runwith-prod） */
 export const RUNWITH_FIREBASE = {
@@ -172,6 +179,7 @@ export const projectEnv = {
     VITE_FIREBASE_STORAGE_BUCKET: BUZZIT_FIREBASE.storageBucket,
     VITE_FIREBASE_MESSAGING_SENDER_ID: BUZZIT_FIREBASE.messagingSenderId,
     VITE_FIREBASE_APP_ID: BUZZIT_FIREBASE.appId,
+    VITE_GA_MEASUREMENT_ID: BUZZIT_GA_MEASUREMENT_ID,
   },
   'clipit-app': {
     VITE_API_URL: `${CLIPIT_APP_URL}/api`,

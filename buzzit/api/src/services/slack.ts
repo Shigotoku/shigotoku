@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 import crypto from 'crypto';
 import { generateRepurposeWithGemini } from './gemini';
 
@@ -19,7 +20,7 @@ export async function postToSlackWebhook(
 ): Promise<boolean> {
   if (!webhookUrl) return false;
 
-  const res = await fetch(webhookUrl, {
+  const res = await effectFetch('slack', 'slack.webhook', webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(blocks ? { text, blocks } : { text }),

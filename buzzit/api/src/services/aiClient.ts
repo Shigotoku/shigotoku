@@ -1,3 +1,4 @@
+import { effectFetch } from '../config/effects';
 /**
  * AI 呼び出しの共通層。
  * - 運営AI（運営負担の Gemini・月間上限あり）と、ユーザー自身の AI キー（Gemini / OpenAI / Anthropic・上限なし）を
@@ -34,23 +35,58 @@ interface StoredAi {
   updatedAt?: string;
 }
 
-function encKey(): Buffer {
-  const base = process.env.AI_KEY_SECRET || process.env.STRIPE_WEBHOOK_SECRET || '';
-  if (!base) throw new Error('暗号化キー（AI_KEY_SECRET）が未設定です');
-  return Buffer.from(hkdfSync('sha256', base, 'buzzit-ai-key', 'userAiKeys', 32));
+/**
+ * 鍵の用途分離:
+ * - 新規の暗号化は必ず AI_KEY_SECRET を使う（STRIPE_WEBHOOK_SECRET は決済専用に戻す）
+ * - 既存データ互換のため、復号は AI_KEY_SECRET → （失敗時のみ）旧代用鍵 STRIPE_WEBHOOK_SECRET の順に試す
+ *   旧代用鍵で復号できた場合は警告ログを出す（再保存で AI_KEY_SECRET に移行できる）
+ */
+export function deriveAiKey(secret: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', secret, 'buzzit-ai-key', 'userAiKeys', 32));
 }
 
-function encrypt(plain: string) {
+export function encryptWithSecret(secret: string, plain: string) {
+  if (!secret) throw new Error('暗号化キー（AI_KEY_SECRET）が未設定です');
   const iv = randomBytes(12);
-  const c = createCipheriv('aes-256-gcm', encKey(), iv);
+  const c = createCipheriv('aes-256-gcm', deriveAiKey(secret), iv);
   const data = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
   return { iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') };
 }
 
+export function decryptWithCandidates(
+  candidates: Array<{ name: string; secret: string }>,
+  e: { iv: string; tag: string; data: string },
+): { plain: string; usedLegacy: boolean } {
+  const usable = candidates.filter((c) => c.secret);
+  if (!usable.length) throw new Error('暗号化キー（AI_KEY_SECRET）が未設定です');
+  let lastErr: unknown;
+  for (const [i, c] of usable.entries()) {
+    try {
+      const d = createDecipheriv('aes-256-gcm', deriveAiKey(c.secret), Buffer.from(e.iv, 'base64'));
+      d.setAuthTag(Buffer.from(e.tag, 'base64'));
+      const plain = Buffer.concat([d.update(Buffer.from(e.data, 'base64')), d.final()]).toString('utf8');
+      return { plain, usedLegacy: i > 0 };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('復号に失敗しました');
+}
+
+function encrypt(plain: string) {
+  return encryptWithSecret(process.env.AI_KEY_SECRET ?? '', plain);
+}
+
 function decrypt(e: { iv: string; tag: string; data: string }): string {
-  const d = createDecipheriv('aes-256-gcm', encKey(), Buffer.from(e.iv, 'base64'));
-  d.setAuthTag(Buffer.from(e.tag, 'base64'));
-  return Buffer.concat([d.update(Buffer.from(e.data, 'base64')), d.final()]).toString('utf8');
+  const { plain, usedLegacy } = decryptWithCandidates(
+    [
+      { name: 'AI_KEY_SECRET', secret: process.env.AI_KEY_SECRET ?? '' },
+      { name: 'STRIPE_WEBHOOK_SECRET(legacy)', secret: process.env.STRIPE_WEBHOOK_SECRET ?? '' },
+    ],
+    e,
+  );
+  if (usedLegacy) console.warn('userAiKeys: legacy key (STRIPE_WEBHOOK_SECRET) was used for decryption; re-save to migrate');
+  return plain;
 }
 
 const doc = (uid: string) => getFirestore().doc(`userAiKeys/${uid}`);
@@ -105,7 +141,7 @@ async function callProvider(provider: AiProvider, model: string, key: string, bo
   const gc = body.generationConfig ?? {};
   const parts = body.contents.flatMap((c) => c.parts);
   if (provider === 'gemini') {
-    return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+    return effectFetch('ai', 'ai.gemini', `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -116,7 +152,7 @@ async function callProvider(provider: AiProvider, model: string, key: string, bo
   }
   const text = parts.map((p) => p.text ?? '').join('\n');
   if (provider === 'openai') {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    const res = await effectFetch('ai', 'ai.openai', 'https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({
@@ -130,7 +166,7 @@ async function callProvider(provider: AiProvider, model: string, key: string, bo
     const d = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     return geminiResponse(d.choices?.[0]?.message?.content ?? '');
   }
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await effectFetch('ai', 'ai.anthropic', 'https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({
