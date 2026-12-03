@@ -1,0 +1,12 @@
+{
+  "name": "@shigotoku-os/agent",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "bin": { "bridge": "./src/cli.ts" },
+  "scripts": {
+    "bridge": "node src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "@shigotoku-os/bridge": "*" }
+}

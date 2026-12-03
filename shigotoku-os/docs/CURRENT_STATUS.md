@@ -1,6 +1,6 @@
-# CURRENT_STATUS
+﻿# CURRENT_STATUS
 
-最終更新: 2026-12-02(v0.2)
+最終更新: 2026-12-03(要件定義 v2.0 / Phase 1 ローカル実装)
 
 ## フェーズ
 
@@ -31,4 +31,17 @@
 2. Drive 資料を読める状態にし、要件・意思決定記録と照合して差分を提出。
 3. 承認後、G0 スパイク(MCP OAuth)→ G1 着手。
 
+
+
+## 2026-12-03 の状況
+- 要件定義書 v2.0(REQUIREMENTS.md)が正本(承認待ち)。ADR-OS-0009〜0020、GCP/OAuth 依頼書を作成。
+- Phase 0(AI Bridge)・Phase 1(OAuth + MCP + 新規保存)はローカルで実装済み。**実接続・Firestore・KMS・Google ログインは未**。
+- ブロッカー: GCP プロジェクト、os. / mcp. ドメイン(責任者が用意)、Google OAuth クライアント、実 ChatGPT/Cursor の接続確認。
+- 最大のリスク: drive.file で企業の共有利用が成立するか(REQ-DRV-010)。
+- 詳細: IMPLEMENTATION_REPORT.md、TEST_PLAN.md。
+
+
+
+## 2026-12-03
+Phase 2 完了(モック環境)。次は実 Drive 方式検証(ADR-OS-0009 追記)と、GCP・ドメイン確定後の Firestore/KMS・Google ログイン・画面。
 
