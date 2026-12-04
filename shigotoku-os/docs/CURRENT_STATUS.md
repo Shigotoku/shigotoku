@@ -10,7 +10,10 @@ Phase 0〜4 のローカル実装と、実 Drive・実 Cursor(MCP・CLI)での�
 |---|---|
 | 実 Drive | 検証用共有ドライブで live:drive 18 / live:mcp 10 / live:bridge 10 すべて PASS(admin@shigotoku.com の ADC + drive-test-runtime の impersonation。検証専用) |
 | 実 Cursor → MCP | OAuth 2.1(PKCE・同意画面)で接続し、ツールの全項目 PASS(MCP_REAL_CONNECTION_REPORT §6)。**検証サーバーは PORT=8788**(8787 は Cursor の OAuth 戻りと衝突する)。検証後に停止し mcp.json のエントリは削除済み |
-| 実 Cursor CLI(Grok Build `grok` 2.0.9, Windows) | 取得→変更→自己テスト→コミット→REVIEW_REQUIRED、重複防止、STOP、requeue、タイムアウトを確認(AI_BRIDGE_SETUP.md の「実機検証結果」) |
+| 実 **Grok Build CLI**(`grok` 2.0.9, Windows) | 取得→変更→自己テスト→コミット、重複防止、STOP、requeue、タイムアウト、**実 Drive 保存 + 修正依頼 3 往復(上限で FAILED)**を確認(`npm run live:bridge:cli`) |
+| 実 **Cursor CLI**(`cursor-agent`) | **未検証**(未導入)。Grok の結果を Cursor の結果として扱わない |
+| AI Bridge の構造 | 実行エンジンはアダプター方式(cursor-cli / grok-cli / mock)。ジョブごとに基点コミット固定 + 独立 worktree。auto-approve は `isolation: verification` かつ remote なしのみ。`unattendedApproved: false` の間は常時運転不可。OS レベルの隔離(ネットワーク・コマンド・ファイル)は未実装 |
+| 一般ユーザー向け画面(`/app`) | ローカル実装済み(ダッシュボード・保存先・AI 接続と解除・成果物と承認)。メンバー/使用量・監査/検索は「準備中」。試験は `os-app.test.ts`(Mock Drive)。実ブラウザでの目視確認と Google ログインは未 |
 
 ## 模擬(SDK・Mock・エミュレータ)での確認のみ
 - MCP の模擬クライアント(MCP SDK)による試験: 失効・リフレッシュ回転と再利用検知・テナント越境・不正 ID・プロンプトインジェクション・レート制限・監査ログに秘密が入らないこと・サーバー再起動後の継続。
@@ -22,7 +25,7 @@ Phase 0〜4 のローカル実装と、実 Drive・実 Cursor(MCP・CLI)での�
 - 実 ChatGPT からの接続(外部 HTTPS の公開が必要。承認前は実施しない)。
 - Google ログイン(本番)。現在は dev login のみで、`NODE_ENV` / `SHIGOTOKU_ENV` が production だと起動時に拒否される。
 - Firestore・KMS・Secret Manager の実環境、Cloud Run、DNS、本番デプロイ。
-- 一般ユーザー向け画面(ダッシュボード、接続管理、成果物ライブラリ等)。
+- 一般ユーザー向け画面の残り: メンバー・権限、使用量・監査ログの閲覧、ファイル検索・プレビュー(API も未実装)。
 - 実 CLI 経由の Drive 保存、WSL での CLI、最大試行 3 回の実 CLI 通し、契約上の無人実行・費用上限の確認(人が確認)。
 
 ## GCP の状況
@@ -36,4 +39,4 @@ Phase 0〜4 のローカル実装と、実 Drive・実 Cursor(MCP・CLI)での�
 
 ## 次のアクション
 1. 責任者: GCP 上限緩和の確認、本書「未実施」の承認判断(ChatGPT 接続用の公開手段、契約確認)。
-2. 開発: 一般ユーザー向け画面(ローカル・モック)、Google ログイン実装(本番手前まで)。
+2. 開発: 画面の残り(メンバー・使用量・監査・検索)と目視確認、Google ログイン実装(本番手前まで)。GCP 側の整備は ChatGPT 側で並行して進める。

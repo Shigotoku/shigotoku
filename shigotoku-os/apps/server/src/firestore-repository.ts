@@ -126,6 +126,11 @@ export class FirestoreRepository implements Repository {
     });
   }
 
+  async getUsage(tenantId: string, period: string): Promise<number> {
+    const s = await this.db.doc(`tenants/${tenantId}/usage/${period}`).get();
+    return s.exists ? ((s.data() as { count: number }).count ?? 0) : 0;
+  }
+
   private oauthRef(kind: OAuthKind, key: string) {
     return this.db.doc(`oauth_${kind}/${key}`);
   }

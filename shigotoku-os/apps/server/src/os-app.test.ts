@@ -779,3 +779,28 @@ describe('追加セキュリティ試験', () => {
     for (const secret of [c.refresh, t.refresh_token, t.access_token, 'hunter2']) expect(log).not.toContain(secret);
   });
 });
+
+describe('一般ユーザー向け画面(/app)', () => {
+  it('未ログインはログインへ、ログイン済みなら画面を返し、CSP とキャッシュ禁止が付く', async () => {
+    const r0 = await fetch(`${base}/app`, { redirect: 'manual' });
+    expect(r0.status).toBe(302);
+    expect(r0.headers.get('location')).toContain('/dev/login');
+    const r1 = await fetch(`${base}/app`, { headers: { cookie: 'sgk_dev_user=u1' } });
+    expect(r1.status).toBe(200);
+    expect(r1.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(r1.headers.get('cache-control')).toBe('no-store');
+    const html = await r1.text();
+    expect(html).toContain('成果物ライブラリ');
+    expect(html).toContain('準備中'); // 未実装機能は準備中と明示
+    expect(html).not.toMatch(/innerHTML/); // データは textContent で描画(XSS 対策)
+  });
+
+  it('/api/me は本人のテナントの情報だけを返し、未ログインは 401。秘密は含まない', async () => {
+    expect((await fetch(`${base}/api/me`)).status).toBe(401);
+    const r = await fetch(`${base}/api/me`, { headers: { cookie: 'sgk_dev_user=u1' } });
+    const m = (await r.json()) as Record<string, unknown>;
+    expect(m.mcpUrl).toBeTruthy();
+    expect(typeof m.usageThisMonth).toBe('number');
+    expect(JSON.stringify(m)).not.toMatch(/token|secret|password/i);
+  });
+});

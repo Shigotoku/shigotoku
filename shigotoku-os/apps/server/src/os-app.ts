@@ -12,6 +12,8 @@ import type { ShigotokuOAuthProvider } from './oauth.ts';
 import { createMcpServer } from './tools.ts';
 
 /** ログイン済みユーザーの特定。本番は Google ログイン(REQ-DRV-009)で実装する。ここは差し替え点 */
+import { appHtml } from './ui.ts';
+
 export interface IdentityProvider {
   currentUser(req: Request): Promise<User | null>;
   loginUrl(next: string): string;
@@ -137,6 +139,29 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     } catch {
       res.status(400).type('html').send(page('エラー', '<p>認可リクエストが見つからないか、期限切れです。</p>'));
     }
+  });
+
+  // --- 一般ユーザー向け画面 ---
+  app.get('/app', async (req, res) => {
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.redirect(302, deps.identity.loginUrl('/app'));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
+    res.type('html').send(appHtml());
+  });
+  app.get('/api/me', async (req, res) => {
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.status(401).json({ error: 'unauthorized' });
+    const [tenant, binding] = await Promise.all([deps.repo.getTenant(user.tenantId), resolveBinding(deps.repo, user.id, user.tenantId)]);
+    res.json({
+      email: user.email,
+      role: user.role,
+      tenantName: tenant?.name ?? '',
+      driveConnected: Boolean(binding),
+      mcpUrl: deps.mcpUrl.href,
+      usageThisMonth: await deps.repo.getUsage(user.tenantId, new Date().toISOString().slice(0, 7)),
+      monthlyLimit: tenant?.monthlyOpLimit ?? null,
+    });
   });
 
   // --- 接続管理(OS 画面の API。接続解除) ---
