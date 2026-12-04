@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { MemoryDriveClient, ScopedStorage, StorageError, type MemoryNode } from '@shigotoku-os/storage';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { analyticsFromEnv } from './analytics.ts';
 import { saveArtifact } from './artifacts.ts';
 import { MemoryRepository, OsError, type Repository } from './domain.ts';
 import { ShigotokuOAuthProvider } from './oauth.ts';
@@ -1203,5 +1204,45 @@ describe('AI(MCP)から自分のタスク・予定を作る', () => {
     const ro = await connect('u3', { write: false, name: 'ro' });
     expect((await call(ro.access, 'create_task', { title: 'y' })).isError).toBe(true);
     expect((await call(ro.access, 'list_my_tasks', {})).isError).toBe(false);
+  });
+});
+describe('GA4 の計測(本番の OS 画面のみ・同意制)', () => {
+  it('analyticsFromEnv: 本番かつ正しい測定 ID のときだけ有効。開発・不正な ID・未設定は無効', () => {
+    const id = 'G-JS3WXVSR2H';
+    expect(analyticsFromEnv({ NODE_ENV: 'production', SHIGOTOKU_GA_MEASUREMENT_ID: id })).toEqual({ measurementId: id });
+    expect(analyticsFromEnv({ SHIGOTOKU_ENV: 'production', SHIGOTOKU_GA_MEASUREMENT_ID: id })).toEqual({ measurementId: id });
+    expect(analyticsFromEnv({ NODE_ENV: 'development', SHIGOTOKU_GA_MEASUREMENT_ID: id })).toBeUndefined();
+    expect(analyticsFromEnv({ SHIGOTOKU_GA_MEASUREMENT_ID: id })).toBeUndefined();
+    expect(analyticsFromEnv({ NODE_ENV: 'production' })).toBeUndefined();
+    expect(analyticsFromEnv({ NODE_ENV: 'production', SHIGOTOKU_GA_MEASUREMENT_ID: 'G-x"</script><script>alert(1)' })).toBeUndefined();
+  });
+  it('未設定なら計測のコードも外部配信元の許可も出さない。設定時は /app だけが計測し、同意と重複防止の仕組みを持つ。API・OAuth 画面には含まれない', async () => {
+    const off = await fetch(`${base}/app`, { headers: { cookie: 'sgk_dev_user=u1' } });
+    expect(off.headers.get('content-security-policy')).not.toContain('google');
+    expect(await off.text()).not.toContain('googletagmanager');
+    const probe = await listen((await import('express')).default(), 0);
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise((r) => probe.close(r));
+    const b2 = `http://localhost:${port}`;
+    const p2 = new ShigotokuOAuthProvider({ repo, resource: new URL(`${b2}/mcp`), consentUrl: new URL(`${b2}/oauth/consent`) });
+    const s2 = await listen(createOsApp({ repo, provider: p2, identity: new DevIdentityProvider(repo), resolveStorage: async (b) => new ScopedStorage(drive, { rootId: b.rootFolderId }), storageProvider: 'memory', issuerUrl: new URL(b2), mcpUrl: new URL(`${b2}/mcp`), devLogin: true, audit: () => {}, analytics: { measurementId: 'G-JS3WXVSR2H' } }), port);
+    try {
+      const on = await fetch(`${b2}/app`, { headers: { cookie: 'sgk_dev_user=u1' } });
+      const html = await on.text();
+      expect(on.headers.get('content-security-policy')).toContain('https://www.googletagmanager.com');
+      expect(html).toContain('const GA_ID="G-JS3WXVSR2H"');
+      expect(html).toContain("sgk_analytics"); // 同意の保存
+      expect(html).toContain("localStorage.getItem('sgk_analytics')");
+      expect(html).toContain('send_page_view:false'); // 自動の page_view を止め、画面の種類で 1 回だけ送る
+      expect(html).toContain('allow_google_signals:false');
+      expect(html).not.toMatch(/gtag\('set'.*user_id/); // 利用者の識別子は送らない
+      expect(() => new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1]!)).not.toThrow();
+      for (const p of ['/api/me', '/.well-known/oauth-authorization-server', '/healthz']) {
+        const r = await fetch(`${b2}${p}`, { headers: { cookie: 'sgk_dev_user=u1' } });
+        expect(await r.text()).not.toContain('googletagmanager');
+      }
+    } finally {
+      await new Promise((r) => s2.close(r));
+    }
   });
 });

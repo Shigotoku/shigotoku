@@ -55,6 +55,8 @@ export interface ConnectorApp {
 }
 
 export interface OsAppDeps {
+  /** GA4 の計測(本番のみ。analyticsFromEnv の結果を渡す)。未指定は計測しない */
+  analytics?: { measurementId: string };
   connectors?: ConnectorApp[];
   repo: Repository;
   provider: ShigotokuOAuthProvider;
@@ -186,8 +188,13 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.redirect(302, deps.identity.loginUrl('/app'));
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
-    res.type('html').send(appHtml());
+    const ga = deps.analytics && /^G-[A-Z0-9]{6,12}$/.test(deps.analytics.measurementId) ? deps.analytics.measurementId : undefined;
+    // 計測を有効にするときだけ、Google の配信元と送信先を CSP で許可する(それ以外は従来どおり自分自身のみ)
+    const csp = ga
+      ? "default-src 'self'; script-src 'unsafe-inline' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+      : "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+    res.setHeader('Content-Security-Policy', csp);
+    res.type('html').send(appHtml({ gaId: ga }));
   });
   app.get('/api/apps', async (req, res) => {
     const user = await deps.identity.currentUser(req);

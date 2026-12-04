@@ -5,7 +5,22 @@
  * - 実装済みの機能だけを動くように見せる。未実装(タスク・カレンダー等)は「準備中」と明示する。
  * - 注意: この文字列は TS のテンプレートリテラル。中にバッククォートと「$」+「{」を書かないこと。
  */
-export function appHtml(): string {
+/** GA4 の計測コード。測定 ID が設定されたときだけ画面に含める(未設定のときは外部配信元の URL も含めない) */
+const GA_JS = `/* ---------- 計測(GA4。本番だけ。同意した人だけ。画面の種類だけを送る) ---------- */
+const GA_ON=GA_ID&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1';
+let gaReady=false,gaLast='';
+function gaChoice(){try{return localStorage.getItem('sgk_analytics')}catch(e){return null}}
+function gaLoad(){if(!GA_ON||gaReady||gaChoice()!=='granted')return;gaReady=true;window.dataLayer=window.dataLayer||[];window.gtag=function(){window.dataLayer.push(arguments)};gtag('js',new Date());gtag('config',GA_ID,{send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false});const s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id='+GA_ID;document.head.appendChild(s)}
+/* URL のクエリ・ハッシュ・個別 ID は送らず、画面の種類(home / area / files など)だけを送る。連続した同じ画面では送らない(重複防止) */
+function gaView(){if(!gaReady)return;const sec=route().split('/')[0]||'home';if(sec===gaLast)return;gaLast=sec;gtag('event','page_view',{page_location:location.origin+'/app/'+sec,page_path:'/app/'+sec,page_title:sec,page_referrer:location.origin+'/app'})}
+function gaSet(v){try{localStorage.setItem('sgk_analytics',v)}catch(e){}if(v==='granted'){gaLoad();gaView()}}
+function gaBanner(){if(!GA_ON||gaChoice())return;const b=el('div',undefined,'notice');b.style.cssText='position:fixed;left:16px;right:16px;bottom:16px;z-index:20;max-width:720px;margin:0 auto;box-shadow:0 8px 30px rgba(0,0,0,.15)';
+ b.appendChild(el('div','利用状況の改善のため、Google アナリティクスで「どの画面が使われたか」だけを計測します。メールアドレス・ファイル名・資料の内容・AI への指示は送りません。'));
+ const r=el('div',undefined,'fld');r.appendChild(btn('許可する',()=>{gaSet('granted');b.remove()}));r.appendChild(btn('許可しない',()=>{gaSet('denied');b.remove()},'act ghost'));b.appendChild(r);document.body.appendChild(b)}`;
+const GA_STUB = 'const GA_ON=false;function gaView(){}function gaLoad(){}function gaBanner(){}function gaChoice(){return null}function gaSet(){}';
+
+export function appHtml(opts: { gaId?: string } = {}): string {
+  const gaId = opts.gaId && /^G-[A-Z0-9]{6,12}$/.test(opts.gaId) ? opts.gaId : '';
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shigotoku OS</title>
@@ -63,6 +78,7 @@ pre#prev{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);
 <main id="main"></main>
 </div>
 <script>
+const GA_ID=${JSON.stringify(gaId)};
 const $=(id)=>document.getElementById(id);
 const H={'X-Requested-With':'shigotoku'};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;return e};
@@ -327,6 +343,7 @@ async function pageTeam(m){
 /* ---------- 設定(保存先・使用量・監査) ---------- */
 async function pageSettings(m){
  m.appendChild(el('h1','設定・使用量'));m.appendChild(el('p','保存先、AI の使用量、操作の記録を確認します。','sub'));
+ if(GA_ON){const pc=card('利用状況の計測');pc.appendChild(el('p','現在: '+(gaChoice()==='granted'?'許可している':'許可していない')+'。画面の種類だけを計測し、個人情報・資料の内容は送りません。','mut'));pc.appendChild(btn(gaChoice()==='granted'?'計測を止める':'計測を許可する',()=>{gaSet(gaChoice()==='granted'?'denied':'granted');if(gaChoice()==='denied')location.reload();else render()},'act ghost'));m.appendChild(pc)}
  const f=card('保存先(Google Drive)');m.appendChild(f);
  const r=await api('/api/workspace/folder');const b=r.body;
  f.appendChild(el('p',b.folderId?'登録済みのフォルダ ID: '+b.folderId:'保存先フォルダは未登録です。'));
@@ -347,16 +364,18 @@ async function pageSettings(m){
 const SOON={projects:['プロジェクト','案件ごとの資料・タスクのまとまり。準備中です。'],knowledge:['ナレッジ','社内の知識の蓄積。現在は「ファイル」で保存先の資料を探せます。'],automation:['自動化','定型業務の自動化。AI の無人実行は、契約条件と費用上限を確認するまで行いません。']};
 function pageSoon(m,k){const s=SOON[k]||['準備中','準備中です。'];m.appendChild(el('h1',s[0]));m.appendChild(el('p','準備中','sub'));m.appendChild(card('',el('p',s[1])))}
 
+${gaId ? GA_JS : GA_STUB}
 /* ---------- ルーティング ---------- */
 async function render(){const r=route();renderSide();const m=$('main');m.replaceChildren();
  try{
   if(r==='home')pageHome(m);else if(r.startsWith('area/'))await pageArea(m,r.slice(5));else if(r==='tasks')await pageTasks(m);else if(r==='calendar')await pageCalendar(m);else if(r==='files')pageFiles(m);else if(r==='artifacts')pageArtifacts(m);else if(r==='apps')pageApps(m);
   else if(r==='connect')pageConnect(m);else if(r==='team')await pageTeam(m);else if(r==='settings')await pageSettings(m);else if(r.startsWith('soon/'))pageSoon(m,r.slice(5));else pageHome(m)
  }catch(e){if(String(e.message)!=='unauthorized')m.appendChild(el('p','表示できませんでした。再読み込みしてください。','bad'))}
- window.scrollTo(0,0)}
+ window.scrollTo(0,0);gaView()}
 window.addEventListener('hashchange',render);
 $('logo').onclick=()=>go('/home');
 $('gq').onkeydown=(e)=>{if(e.key==='Enter'){S.q=e.target.value.trim();if(route()==='files')render();else go('/files')}};
+gaLoad();gaBanner();
 (async()=>{try{await loadCore();await render()}catch(e){}})();
 </script></body></html>`;
 }
