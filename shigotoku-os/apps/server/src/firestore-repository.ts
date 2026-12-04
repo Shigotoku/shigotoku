@@ -128,6 +128,10 @@ export class FirestoreRepository implements Repository {
     });
   }
 
+  async findUserByEmail(email: string): Promise<User | null> {
+    const q = await this.db.collection('users').where('email', '==', email.toLowerCase()).limit(1).get();
+    return q.empty ? null : (q.docs[0]!.data() as User);
+  }
   async listUsers(tenantId: string): Promise<User[]> {
     const q = await this.db.collection('users').where('tenantId', '==', tenantId).get();
     return q.docs.map((d) => d.data() as User);

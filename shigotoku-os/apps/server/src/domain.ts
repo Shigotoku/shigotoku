@@ -29,6 +29,10 @@ export interface Tenant {
   status: 'active' | 'suspended';
   /** 1 か月あたりの MCP 操作回数の上限 */
   monthlyOpLimit: number;
+  /** 契約しているシゴトクのアプリ(apps-catalog の product の id)。契約はシゴトク側が管理し、顧客は変更できない */
+  contractedApps?: string[];
+  /** 発行できるアカウント数の上限(契約の席数)。未設定は無制限 */
+  seatLimit?: number;
 }
 
 export interface User {
@@ -37,6 +41,8 @@ export interface User {
   email: string;
   role: 'owner' | 'admin' | 'member';
   status: 'active' | 'removed';
+  /** このアカウントが開けるアプリ(契約中のものに限る)。未設定は契約中のすべて。OS の画面上の権限(アプリ側の権限は別) */
+  appAccess?: string[];
 }
 
 /** ユーザーごとの Drive 接続(保存先の根)。ログイン時に自動作成される想定(REQ-DRV-009) */
@@ -130,6 +136,8 @@ export interface Task {
   areaId?: string;
   createdAt: string;
   doneAt?: string;
+  /** AI が作ったタスクの作成元クライアント名 */
+  source?: string;
 }
 
 export interface CalendarEvent {
@@ -175,6 +183,8 @@ export interface Repository {
   incrementUsage(tenantId: string, period: string): Promise<number>;
   getUsage(tenantId: string, period: string): Promise<number>;
   listUsers(tenantId: string): Promise<User[]>;
+  /** メールアドレスでユーザーを探す(全テナント横断。アカウントの重複発行の防止) */
+  findUserByEmail(email: string): Promise<User | null>;
 
   putAreaAcl(a: AreaAcl): Promise<void>;
   listAreaAcls(tenantId: string): Promise<AreaAcl[]>;
@@ -275,6 +285,10 @@ export class MemoryRepository implements Repository {
     const n = (this.usage.get(k) ?? 0) + 1;
     this.usage.set(k, n);
     return n;
+  }
+  async findUserByEmail(email: string) {
+    const u = [...this.users.values()].find((x) => x.email.toLowerCase() === email.toLowerCase());
+    return u ? { ...u } : null;
   }
   async listUsers(tenantId: string) {
     return [...this.users.values()].filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }));

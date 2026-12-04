@@ -17,7 +17,16 @@ export interface CatalogApp {
   prompts: string[];
   /** 接続方式の事実(誤解を防ぐ) */
   note?: string;
+  /** シゴトクの製品(契約の単位)なら true。OS 内の機能(os-docs)は false */
+  product?: boolean;
+  /** アプリを開く URL(契約中の人が開く) */
+  appUrl?: string;
+  /** 紹介ページ(ランディングページ)の URL(未契約の人が開く) */
+  lpUrl?: string;
 }
+
+/** 製品の URL。corporate-site/src/lib/urls.ts と同じ規則(アプリ = app.<製品>.shigotoku.com、紹介 = shigotoku.com/<製品>/) */
+const urlsOf = (id: string) => ({ appUrl: 'https://app.' + id + '.shigotoku.com', lpUrl: 'https://shigotoku.com/' + id + '/' });
 
 export const APP_CATALOG: readonly CatalogApp[] = [
   {
@@ -25,6 +34,8 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     name: 'バジット(BuzzIt)',
     tagline: 'SNS の投稿づくりと予約を、AI に頼める',
     status: 'available',
+    product: true,
+    ...urlsOf('buzzit'),
     aiCan: ['投稿の下書きを作る(承認・予約はあなたが行う)', 'ネタ帳にネタを追加する', '過去の投稿と似ていないか確認する', '投稿計画・過去の投稿を読んで文脈に合わせる'],
     steps: [
       'バジットを開き、「設定 → 配信キャラ → AI連携」を開きます。',
@@ -46,8 +57,8 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     prompts: ['この議事録を要約して、成果物として保存して', 'Drive から「事業計画」に関する資料を探して要点を教えて'],
     note: 'Cursor からの接続は検証済み。ChatGPT からの接続は未検証です(公開 URL が必要なため)。',
   },
-  ...['runwith:RunWith(ランウィズ)', 'clipit:ClipIt', 'deckit:DeckIt', 'shapeit:ShapeIt', 'raiseit:RaiseIt', 'wrapit:WrapIt'].map((s): CatalogApp => {
+  ...['runwith:RunWith(ランウィズ)', 'clipit:ClipIt', 'deckit:DeckIt', 'predeck:PreDeck', 'shapeit:ShapeIt', 'raiseit:RaiseIt', 'wrapit:WrapIt'].map((s): CatalogApp => {
     const [id, name] = s.split(':') as [string, string];
-    return { id, name, tagline: 'AI 連携は準備中です', status: 'soon', aiCan: [], steps: [], prompts: [] };
+    return { id, name, tagline: 'AI 連携は準備中です', status: 'soon', product: true, ...urlsOf(id), aiCan: [], steps: [], prompts: [] };
   }),
 ];

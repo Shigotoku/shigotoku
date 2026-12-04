@@ -192,14 +192,89 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   app.get('/api/apps', async (req, res) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
-    res.json({ apps: APP_CATALOG });
+    // 契約(テナント)× アカウントの権限で、開き先を決める。契約中で許可あり → アプリ / 未契約 → 紹介ページ / 契約中だが権限なし → 開き先なし
+    const tenant = await deps.repo.getTenant(user.tenantId);
+    const contracted = new Set(tenant?.contractedApps ?? []);
+    res.json({
+      apps: APP_CATALOG.map((a) => {
+        const { appUrl, lpUrl, ...rest } = a;
+        if (!a.product) return { ...rest, contracted: true, allowed: true, openUrl: null };
+        const isContracted = contracted.has(a.id);
+        const allowed = isContracted && (!user.appAccess || user.appAccess.includes(a.id));
+        return { ...rest, contracted: isContracted, allowed, openUrl: allowed ? (appUrl ?? null) : !isContracted ? (lpUrl ?? null) : null };
+      }),
+    });
   });
   // --- メンバーと権限(owner / admin のみ。自分のテナントだけ) ---
   app.get('/api/members', async (req, res) => {
     const user = await adminOf(req, res, true);
     if (!user) return;
-    const users = await deps.repo.listUsers(user.tenantId);
-    res.json({ members: users.map((u) => ({ id: u.id, email: u.email, role: u.role, status: u.status })) });
+    const [users, tenant, acls] = await Promise.all([deps.repo.listUsers(user.tenantId), deps.repo.getTenant(user.tenantId), deps.repo.listAreaAcls(user.tenantId)]);
+    const aclOf = new Map(acls.map((x) => [x.areaId, x]));
+    const restrictedAreas = AREA_CATALOG.filter((c) => (aclOf.get(c.id) ? aclOf.get(c.id)!.restricted : c.sensitive)).map((c) => ({ id: c.id, name: c.name }));
+    const contracted = tenant?.contractedApps ?? [];
+    res.json({
+      members: users.map((u) => ({
+        id: u.id,
+        email: u.email,
+        role: u.role,
+        status: u.status,
+        appAccess: u.appAccess ?? null, // null = 契約中のすべて
+        areaIds: restrictedAreas.filter((r) => (aclOf.get(r.id)?.allowedUserIds ?? []).includes(u.id)).map((r) => r.id),
+      })),
+      contractedApps: APP_CATALOG.filter((a) => a.product && contracted.includes(a.id)).map((a) => ({ id: a.id, name: a.name })),
+      restrictedAreas,
+      seatLimit: tenant?.seatLimit ?? null,
+      seatsUsed: users.filter((u) => u.status === 'active').length,
+    });
+  });
+  const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+  /** 領域の許可メンバーを、このユーザーについて設定する(制限中の領域だけが対象) */
+  const setMemberAreas = async (tenantId: string, userId: string, areaIds: string[], actorId: string) => {
+    const acls = new Map((await deps.repo.listAreaAcls(tenantId)).map((x) => [x.areaId, x]));
+    for (const c of AREA_CATALOG) {
+      const acl = acls.get(c.id);
+      if (!(acl ? acl.restricted : c.sensitive)) continue;
+      const set = new Set(acl?.allowedUserIds ?? []);
+      if (areaIds.includes(c.id)) set.add(userId);
+      else set.delete(userId);
+      await deps.repo.putAreaAcl({ tenantId, areaId: c.id, folderId: acl?.folderId, restricted: true, allowedUserIds: [...set], updatedBy: actorId, updatedAt: new Date().toISOString() });
+    }
+  };
+  const parseAppAccess = async (tenantId: string, v: unknown): Promise<string[] | null | undefined | 'bad'> => {
+    if (v === undefined) return undefined; // 変更しない
+    if (v === null) return null; // 契約中のすべて
+    if (!Array.isArray(v) || v.length > 50) return 'bad';
+    const contracted = new Set((await deps.repo.getTenant(tenantId))?.contractedApps ?? []);
+    const ids = [...new Set((v as unknown[]).map(String))];
+    return ids.every((id) => contracted.has(id)) ? ids : 'bad'; // 契約していないアプリの権限は付けられない
+  };
+  const validAreaIds = (v: unknown): string[] | undefined | 'bad' => {
+    if (v === undefined) return undefined;
+    if (!Array.isArray(v)) return 'bad';
+    const ids = [...new Set((v as unknown[]).map(String))];
+    return ids.every((id) => AREA_CATALOG.some((c) => c.id === id)) ? ids : 'bad';
+  };
+  // アカウントの発行(owner / admin)。ログインは Google ログインでメールアドレスに結び付く想定(未実装: GCP 整備後)
+  app.post('/api/members', express.json(), async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const b = req.body ?? {};
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const role = b.role === undefined ? 'member' : b.role;
+    if (!EMAIL_RE.test(email) || !['owner', 'admin', 'member'].includes(role)) return void res.status(400).json({ error: 'INVALID' });
+    if (user.role !== 'owner' && role !== 'member') return void res.status(403).json({ error: 'forbidden' }); // 管理者が発行できるのはメンバーだけ
+    const appAccess = await parseAppAccess(user.tenantId, b.appAccess);
+    const areaIds = validAreaIds(b.areaIds);
+    if (appAccess === 'bad' || areaIds === 'bad') return void res.status(400).json({ error: 'INVALID' });
+    if (await deps.repo.findUserByEmail(email)) return void res.status(409).json({ error: 'email_in_use' }); // 他社を含め、存在の詳細は返さない
+    const [tenant, all] = await Promise.all([deps.repo.getTenant(user.tenantId), deps.repo.listUsers(user.tenantId)]);
+    if (tenant?.seatLimit !== undefined && all.filter((u) => u.status === 'active').length >= tenant.seatLimit) return void res.status(409).json({ error: 'seat_limit' });
+    const created = { id: newId('usr'), tenantId: user.tenantId, email, role: role as User['role'], status: 'active' as const, ...(appAccess ? { appAccess } : {}) };
+    await deps.repo.putUser(created);
+    if (areaIds) await setMemberAreas(user.tenantId, created.id, areaIds, user.id);
+    audit({ event: 'member_invited', user_id: user.id, tenant_id: user.tenantId, target_user_id: created.id, role });
+    res.status(201).json({ member: { id: created.id, email, role, status: 'active' } });
   });
   app.post('/api/members/:id', express.json(), async (req, res) => {
     const user = await adminOf(req, res);
@@ -210,18 +285,23 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const status = req.body?.status;
     if (role !== undefined && !['owner', 'admin', 'member'].includes(role)) return void res.status(400).json({ error: 'INVALID' });
     if (status !== undefined && !['active', 'removed'].includes(status)) return void res.status(400).json({ error: 'INVALID' });
-    if (user.role !== 'owner' && (target.role === 'owner' || role === 'owner')) return void res.status(403).json({ error: 'forbidden' }); // owner の変更は owner だけ
-    const next = { ...target, ...(role ? { role } : {}), ...(status ? { status } : {}) };
+    if (user.role !== 'owner' && (target.role === 'owner' || role === 'owner' || (target.role === 'admin' && target.id !== user.id))) return void res.status(403).json({ error: 'forbidden' }); // owner の変更は owner だけ。admin 同士の変更も owner だけ
+    const appAccess = await parseAppAccess(user.tenantId, req.body?.appAccess);
+    const areaIds = validAreaIds(req.body?.areaIds);
+    if (appAccess === 'bad' || areaIds === 'bad') return void res.status(400).json({ error: 'INVALID' });
+    const next: User = { ...target, ...(role ? { role } : {}), ...(status ? { status } : {}) };
+    if (appAccess === null) delete next.appAccess;
+    else if (appAccess) next.appAccess = appAccess;
     // 最後の有効な owner を失わせない(自分自身の降格・削除を含む)
     const all = await deps.repo.listUsers(user.tenantId);
     const owners = all.map((u) => (u.id === next.id ? next : u)).filter((u) => u.role === 'owner' && u.status === 'active');
     if (owners.length === 0) return void res.status(409).json({ error: 'last_owner' });
     await deps.repo.putUser(next);
+    if (areaIds) await setMemberAreas(user.tenantId, next.id, areaIds, user.id);
     if (next.status === 'removed') for (const g of await deps.repo.listGrants(next.id)) await deps.provider.revokeGrant(g.id); // 削除したら AI の接続も失効
-    audit({ event: 'member_updated', user_id: user.id, tenant_id: user.tenantId, target_user_id: next.id, role: next.role, status: next.status });
+    audit({ event: 'member_updated', user_id: user.id, tenant_id: user.tenantId, target_user_id: next.id, role: next.role, status: next.status, app_access: next.appAccess ?? 'all', areas_changed: areaIds !== undefined });
     res.json({ status: 'ok' });
   });
-
   // --- 領域ごとの閲覧制限 ---
   // 領域に結び付けたフォルダ配下は、restricted のとき owner/admin と許可されたメンバーだけが見える。
   // 制限は保存先(ストレージ)の層で効かせる: 画面・検索・MCP(AI)のどの経路でも、見えない領域は『存在しない』ものとして扱う。
@@ -601,6 +681,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const mcpUser = await deps.repo.getUser(x.userId);
     if (!mcpUser || mcpUser.status !== 'active') return void res.status(401).json({ error: 'unauthorized' });
     const storage = await storageFor(mcpUser, binding);
+    const hiddenAreaIds = new Set((await areaView(mcpUser)).info.filter((i) => !i.canView).map((i) => i.catalog.id));
     const subject = `${x.userId}@${x.tenantId}`;
 
     const mcp = createMcpServer({
@@ -613,6 +694,27 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
         if (!t || t.status !== 'active') throw new OsError('TENANT_SUSPENDED', 'このテナントは停止されています');
         const n = await deps.repo.incrementUsage(x.tenantId, new Date().toISOString().slice(0, 7));
         if (n > t.monthlyOpLimit) throw new OsError('LIMIT_REACHED', '今月の利用回数の上限に達しました');
+      },
+      tasks: {
+        list: async () => (await deps.repo.listTasks(x.tenantId)).filter((t) => (t.assigneeId === x.userId || t.createdBy === x.userId) && (!t.areaId || !hiddenAreaIds.has(t.areaId))).sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999')).slice(0, 100).map((t) => ({ task_id: t.id, title: t.title, due_date: t.dueDate ?? null, status: t.status, notes: t.notes ?? null })),
+        create: async (i) => {
+          if (i.dueDate && !validDate(i.dueDate)) throw new OsError('INVALID', '期限の日付が正しくありません');
+          const id = i.idempotencyKey ? 'task_' + createHash('sha256').update(`${x.userId}|${i.idempotencyKey}`).digest('hex').slice(0, 24) : newId('task');
+          const existing = await deps.repo.getTask(x.tenantId, id);
+          if (existing) return { task_id: existing.id, title: existing.title, due_date: existing.dueDate ?? null, duplicate: true };
+          const task = { id, tenantId: x.tenantId, title: i.title.trim(), notes: i.notes?.trim() || undefined, assigneeId: x.userId, createdBy: x.userId, dueDate: i.dueDate, status: 'open' as const, createdAt: new Date().toISOString(), source: x.clientName };
+          await deps.repo.putTask(task);
+          return { task_id: id, title: task.title, due_date: task.dueDate ?? null, duplicate: false };
+        },
+        createEvent: async (i) => {
+          if (!validDate(i.date)) throw new OsError('INVALID', '日付が正しくありません');
+          const id = i.idempotencyKey ? 'evt_' + createHash('sha256').update(`${x.userId}|${i.idempotencyKey}`).digest('hex').slice(0, 24) : newId('evt');
+          const existing = await deps.repo.getEvent(x.tenantId, id);
+          if (existing) return { event_id: existing.id, title: existing.title, date: existing.date, duplicate: true };
+          const ev = { id, tenantId: x.tenantId, title: i.title.trim(), date: i.date, startTime: i.startTime, endTime: i.endTime, createdBy: x.userId, scope: 'private' as const };
+          await deps.repo.putEvent(ev);
+          return { event_id: id, title: ev.title, date: ev.date, duplicate: false };
+        },
       },
       save: async (input) => {
         const { artifact, duplicate } = await saveArtifact({ repo: deps.repo, storage, storageProvider: deps.storageProvider, grant }, input);

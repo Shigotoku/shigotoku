@@ -84,6 +84,20 @@ const ymd=(y,m,d)=>{const x=new Date(y,m,d);return x.getFullYear()+'-'+String(x.
 const todayStr=()=>{const d=new Date();return ymd(d.getFullYear(),d.getMonth(),d.getDate())};
 const who=(id)=>{const p=S.people.find((x)=>x.id===id);return p?p.email.split('@')[0]:'-'};
 const areaName=(id)=>{const a=S.areas.find((x)=>x.id===id);return a?a.name:''};
+/* アプリの開き先: 契約中で許可あり → アプリ / 未契約 → 紹介ページ(サーバーが決めた openUrl だけを使う。https 以外は開かない) */
+function safeUrl(u){return typeof u==='string'&&/^https:[/][/]/.test(u)?u:null}
+function appTile(a){
+ const url=safeUrl(a.openUrl);const locked=a.contracted&&!a.allowed;
+ const t=url?el('a',undefined,'card tile'):el('div',undefined,'card tile soon');
+ if(url){t.href=url;t.target='_blank';t.rel='noopener noreferrer';t.style.textDecoration='none'}
+ t.appendChild(el('div',a.name[0],'ic'));t.appendChild(el('b',a.name.replace(/[(].*[)]/,'')));
+ t.appendChild(el('span',locked?'権限がありません(管理者に依頼)':a.contracted?'開く →':'詳しく見る →',locked?'badge gray':a.contracted?'badge ok':'badge'));return t}
+function appGrid(m){
+ const ps=S.apps.filter((a)=>a.product);const mine=ps.filter((a)=>a.contracted),other=ps.filter((a)=>!a.contracted);
+ m.appendChild(el('h3','契約中のアプリ'));
+ if(!mine.length)m.appendChild(el('p','契約中のアプリはまだありません。下の「ほかのアプリ」で紹介を見られます。','mut'));
+ else{const g=el('div',undefined,'grid g4');for(const a of mine)g.appendChild(appTile(a));m.appendChild(g)}
+ if(other.length){const h=el('h3','ほかのアプリ(紹介ページが開きます)');h.style.marginTop='20px';m.appendChild(h);const g=el('div',undefined,'grid g4');for(const a of other)g.appendChild(appTile(a));m.appendChild(g)}}
 const NAV=[
  ['home','ホーム','H'],
  ['@領域'],
@@ -132,8 +146,7 @@ function pageHome(m){
  chip('AI をつなぐ',()=>go('/connect'));ai.appendChild(chips);m.appendChild(ai);
  m.appendChild(el('h2','仕事の領域'));const ag=el('div',undefined,'grid g5');
  for(const a of S.areas){const t=el('button',undefined,'card tile');t.appendChild(el('div',a.name[0],'ic'));t.appendChild(el('b',a.name));t.appendChild(el('small',a.tagline));if(!a.canView)t.appendChild(el('span','閲覧が制限されています','lock'));t.onclick=()=>go('/area/'+a.id);ag.appendChild(t)}m.appendChild(ag);
- const h=el('h2','マイアプリ');h.style.marginTop='24px';m.appendChild(h);const pg=el('div',undefined,'grid g4');
- for(const a of S.apps){const t=el('button',undefined,'card tile'+(a.status==='soon'?' soon':''));t.appendChild(el('div',a.name[0],'ic'));t.appendChild(el('b',a.name.replace(/\\(.*\\)/,'')));t.appendChild(el('small',a.status==='available'?'AI につなげます':'準備中'));if(a.status==='available')t.onclick=()=>go('/apps');pg.appendChild(t)}m.appendChild(pg)}
+ const hh=el('h2','マイアプリ');hh.style.marginTop='24px';m.appendChild(hh);appGrid(m)}
 
 /* ---------- 領域 ---------- */
 function areaAdmin(m,a){
@@ -258,8 +271,9 @@ function pageArtifacts(m){
 
 /* ---------- アプリ ---------- */
 function pageApps(m){
- m.appendChild(el('h1','アプリ'));m.appendChild(el('p','シゴトクのアプリを AI につなげて使えます。つなぎ方と「AI に頼む文」を見られます。','sub'));
- for(const a of S.apps){const c=card('');c.style.opacity=a.status==='soon'?'.6':'1';const h=el('div');h.style.cssText='display:flex;justify-content:space-between;align-items:center';h.appendChild(el('h2',a.name));h.appendChild(el('span',a.status==='available'?'利用できます':'準備中','badge '+(a.status==='available'?'ok':'gray')));c.appendChild(h);c.appendChild(el('p',a.tagline,'mut'));
+ m.appendChild(el('h1','アプリ'));m.appendChild(el('p','契約中のアプリはすぐ開けます。未契約のアプリは紹介ページが開きます。','sub'));appGrid(m);
+ const ah=el('h2','AI につなぐ');ah.style.marginTop='28px';m.appendChild(ah);m.appendChild(el('p','AI(ChatGPT・Cursor など)につなげるアプリの手順と、AI に頼む文です。','mut'));
+ for(const a of S.apps.filter((x)=>x.status==='available'&&(!x.product||x.contracted))){const c=card('');c.style.opacity=a.status==='soon'?'.6':'1';const h=el('div');h.style.cssText='display:flex;justify-content:space-between;align-items:center';h.appendChild(el('h2',a.name));h.appendChild(el('span',a.status==='available'?'利用できます':'準備中','badge '+(a.status==='available'?'ok':'gray')));c.appendChild(h);c.appendChild(el('p',a.tagline,'mut'));
   if(a.status==='available'){c.appendChild(el('h3','AI にできること'));const ul=el('ul');for(const t of a.aiCan)ul.appendChild(el('li',t));c.appendChild(ul);
    const d=el('details');d.appendChild(el('summary','つなぎ方(約3分)'));const ol=el('ol');for(const s of a.steps)ol.appendChild(el('li',s));d.appendChild(ol);if(a.note)d.appendChild(el('p',a.note,'mut'));c.appendChild(d);
    c.appendChild(el('h3','AI に送る依頼文の例'));for(const p of a.prompts)c.appendChild(promptRow(p))}
@@ -278,14 +292,38 @@ function pageConnect(m){
   return [x.client,(x.scopes||[]).map((s)=>s==='files:write'?'保存':'読取').join('・'),fmt(x.createdAt),fmt(x.lastUsedAt),el('span',x.revokedAt?'解除済み':'有効','badge '+(x.revokedAt?'gray':'ok')),b]})));m.appendChild(c)}
 
 /* ---------- チーム ---------- */
+function checks(items,selected){const box=el('div',undefined,'fld');const set=new Set(selected);for(const it of items){const l=el('label',undefined,'chip');const k=el('input');k.type='checkbox';k.checked=set.has(it.id);k.onchange=()=>{if(k.checked)set.add(it.id);else set.delete(it.id)};l.appendChild(k);l.appendChild(el('span',' '+it.name));box.appendChild(l)}return {box,set}}
+const ERR={email_in_use:'このメールアドレスはすでに使われています',seat_limit:'契約のアカウント数の上限に達しています',INVALID:'入力を確認してください',forbidden:'この操作の権限がありません',last_owner:'最後のオーナーは変更できません'};
 async function pageTeam(m){
- m.appendChild(el('h1','チーム'));m.appendChild(el('p','メンバーと権限を管理します(オーナー・管理者のみ)。削除すると、そのメンバーの AI 接続もすべて解除されます。','sub'));
- const c=card('');m.appendChild(c);const r=await api('/api/members');if(!r.ok){c.appendChild(el('p','この画面はオーナー・管理者だけが表示できます。','mut'));return}
- c.appendChild(table(['メール','権限','状態',''],(r.body.members||[]).map((x)=>{const sel=el('select');for(const o of [['member','メンバー'],['admin','管理者'],['owner','オーナー']]){const op=el('option',o[1]);op.value=o[0];if(x.role===o[0])op.selected=true;sel.appendChild(op)}
-  sel.onchange=async()=>{const y=await post('/api/members/'+encodeURIComponent(x.id),{role:sel.value});if(!y.ok)alert('変更できません: '+(y.body.error||y.status));render()};
-  const b=btn(x.status==='active'?'削除':'復帰',async()=>{if(x.status==='active'&&!confirm(x.email+' を削除しますか?AI の接続も解除されます。'))return;const y=await post('/api/members/'+encodeURIComponent(x.id),{status:x.status==='active'?'removed':'active'});if(!y.ok)alert('変更できません: '+(y.body.error||y.status));render()},x.status==='active'?'act danger':'act');
-  return [x.email,sel,el('span',x.status==='active'?'有効':'削除済み','badge '+(x.status==='active'?'ok':'gray')),b]})))}
-
+ m.appendChild(el('h1','チーム'));m.appendChild(el('p','社員のアカウントを発行し、アカウントごとに「開けるアプリ」と「見られる領域」を決めます(オーナー・管理者のみ)。','sub'));
+ const r=await api('/api/members');if(!r.ok){m.appendChild(card('',el('p','この画面はオーナー・管理者だけが表示できます。','mut')));return}
+ const B=r.body;const owner=S.me.role==='owner';
+ const inv=card('アカウントを発行する');
+ inv.appendChild(el('p','席数: '+B.seatsUsed+(B.seatLimit!==null?' / '+B.seatLimit:'')+'。発行したアカウントは、そのメールアドレスの Google ログインで使います(ログインの仕組みは準備中。発行と権限の設定は今すぐできます)。','mut'));
+ const f=el('div',undefined,'fld');const em=el('input');em.type='email';em.placeholder='社員のメールアドレス';em.style.flex='1';em.style.minWidth='240px';
+ const ro=el('select');for(const o of [['member','メンバー'],['admin','管理者']]){if(o[0]==='admin'&&!owner)continue;const op=el('option',o[1]);op.value=o[0];ro.appendChild(op)}
+ f.appendChild(em);f.appendChild(ro);inv.appendChild(f);
+ inv.appendChild(el('h3','開けるアプリ(契約中のものから選ぶ)'));const ac=checks(B.contractedApps,B.contractedApps.map((x)=>x.id));inv.appendChild(B.contractedApps.length?ac.box:el('p','契約中のアプリはありません。','mut'));
+ inv.appendChild(el('h3','見られる領域(制限中の領域)'));const rc=checks(B.restrictedAreas,[]);inv.appendChild(B.restrictedAreas.length?rc.box:el('p','制限中の領域はありません。','mut'));
+ const out=el('div');
+ inv.appendChild(btn('アカウントを発行',async()=>{const x=await post('/api/members',{email:em.value,role:ro.value,appAccess:[...ac.set],areaIds:[...rc.set]});if(!x.ok){out.replaceChildren(el('p','発行できませんでした: '+(ERR[x.body.error]||x.body.error||x.status),'bad'));return}render()}));inv.appendChild(out);m.appendChild(inv);
+ const c=card('メンバー');const ed=el('div');
+ c.appendChild(table(['メール','権限','開けるアプリ','状態',''],B.members.map((x)=>{
+  const sel=el('select');for(const o of [['member','メンバー'],['admin','管理者'],['owner','オーナー']]){const op=el('option',o[1]);op.value=o[0];if(x.role===o[0])op.selected=true;sel.appendChild(op)}
+  sel.onchange=async()=>{const y=await post('/api/members/'+encodeURIComponent(x.id),{role:sel.value});if(!y.ok)alert('変更できません: '+(ERR[y.body.error]||y.body.error||y.status));render()};
+  const apps=x.appAccess===null?'契約中のすべて':x.appAccess.map((id)=>(B.contractedApps.find((a)=>a.id===id)||{name:id}).name).join('・')||'なし';
+  const cell=el('span');
+  cell.appendChild(btn('権限を編集',()=>{
+   ed.replaceChildren();const k=card(x.email+' の権限');
+   k.appendChild(el('h3','開けるアプリ'));const all=el('label',undefined,'fld');const ak=el('input');ak.type='checkbox';ak.checked=x.appAccess===null;all.appendChild(ak);all.appendChild(el('span',' 契約中のすべて'));k.appendChild(all);
+   const ac2=checks(B.contractedApps,x.appAccess===null?B.contractedApps.map((a)=>a.id):x.appAccess);k.appendChild(ac2.box);
+   k.appendChild(el('h3','見られる領域(制限中の領域)'));const rc2=checks(B.restrictedAreas,x.areaIds);k.appendChild(B.restrictedAreas.length?rc2.box:el('p','制限中の領域はありません。','mut'));
+   const o2=el('div');k.appendChild(btn('保存する',async()=>{const y=await post('/api/members/'+encodeURIComponent(x.id),{appAccess:ak.checked?null:[...ac2.set],areaIds:[...rc2.set]});if(!y.ok){o2.replaceChildren(el('p','保存できませんでした: '+(ERR[y.body.error]||y.body.error||y.status),'bad'));return}render()}));
+   k.appendChild(btn('閉じる',()=>ed.replaceChildren(),'act ghost'));k.appendChild(o2);ed.appendChild(k);ed.scrollIntoView()},'act ghost'));
+  const b=btn(x.status==='active'?'削除':'復帰',async()=>{if(x.status==='active'&&!confirm(x.email+' を削除しますか?AI の接続も解除されます。'))return;const y=await post('/api/members/'+encodeURIComponent(x.id),{status:x.status==='active'?'removed':'active'});if(!y.ok)alert('変更できません: '+(ERR[y.body.error]||y.body.error||y.status));render()},x.status==='active'?'act danger':'act');b.style.marginLeft='6px';cell.appendChild(b);
+  return [x.email,sel,apps,el('span',x.status==='active'?'有効':'削除済み','badge '+(x.status==='active'?'ok':'gray')),cell]})));
+ m.appendChild(c);m.appendChild(ed);
+ m.appendChild(el('p','注意: ここで決める「開けるアプリ」は OS の画面での表示と開き先です。各アプリ内の権限(誰が何を操作できるか)は、アプリ側の設定が別にあります。','mut'))}
 /* ---------- 設定(保存先・使用量・監査) ---------- */
 async function pageSettings(m){
  m.appendChild(el('h1','設定・使用量'));m.appendChild(el('p','保存先、AI の使用量、操作の記録を確認します。','sub'));

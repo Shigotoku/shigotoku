@@ -11,7 +11,7 @@ const base = `http://localhost:${port}`;
 const mcpUrl = new URL(`${base}/mcp`);
 
 const repo = new MemoryRepository();
-repo.tenants.set('demo', { id: 'demo', name: 'デモ会社', status: 'active', monthlyOpLimit: 10_000 });
+repo.tenants.set('demo', { id: 'demo', name: 'デモ会社', status: 'active', monthlyOpLimit: 10_000, contractedApps: ['buzzit', 'clipit', 'runwith'], seatLimit: 10 });
 repo.users.set('u1', { id: 'u1', tenantId: 'demo', email: 'u1@demo.example', role: 'owner', status: 'active' });
 repo.tenantBindings.set('demo', { tenantId: 'demo', rootFolderId: 'ROOT' }); // 共有フォルダ(全員が使う)
 repo.bindings.set('u1', { userId: 'u1', tenantId: 'demo', rootFolderId: 'ROOT' });

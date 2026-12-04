@@ -23,6 +23,8 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect((await repo.getTenant(T1))?.name).toBe('会社1');
       expect((await repo.getUser(`u-${run}`))?.role).toBe('owner');
       expect((await repo.getBinding(`u-${run}`))?.rootFolderId).toBe(`F-${run}`);
+      expect((await repo.findUserByEmail('A@Example.com'))?.id).toBe(`u-${run}`);
+      expect(await repo.findUserByEmail('nobody@example.com')).toBeNull();
       expect(await repo.getTenant('none')).toBeNull();
       expect(await repo.getBinding('none')).toBeNull();
     });

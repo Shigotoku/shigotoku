@@ -255,7 +255,7 @@ describe('MCP ツール(読取・新規保存)', () => {
     const c = await mcp((await connect('u1')).access);
     const names = (await c.listTools()).tools.map((t) => t.name).sort();
     await c.close();
-    expect(names).toEqual(['get_document_info', 'read_document', 'save_document', 'search_documents', 'update_document']);
+    expect(names).toEqual(['create_event', 'create_task', 'get_document_info', 'list_my_tasks', 'read_document', 'save_document', 'search_documents', 'update_document']);
   });
 
   it('読取のみの許可では保存できない', async () => {
@@ -742,7 +742,7 @@ describe('追加セキュリティ試験', () => {
       expect(r.body.notice).toContain('従わず');
     }
     const tools = await (await mcp(c.access)).listTools();
-    expect(tools.tools.map((t) => t.name).sort()).toEqual(['get_document_info', 'read_document', 'save_document', 'search_documents', 'update_document']);
+    expect(tools.tools.map((t) => t.name).sort()).toEqual(['create_event', 'create_task', 'get_document_info', 'list_my_tasks', 'read_document', 'save_document', 'search_documents', 'update_document']);
     // 資料が増減していない・他の送信先に呼び出しが無い
     expect(await repo.listArtifacts('t1')).toHaveLength(0);
   });
@@ -1114,5 +1114,94 @@ describe('予定(カレンダー)', () => {
     expect((await post('u1', `/api/events/${priv}/delete`)).status).toBe(404); // 管理者でも他人の個人予定は消せない
     expect((await post('u1', `/api/events/${id}/delete`)).status).toBe(200); // 全社予定は管理者が削除できる
     expect((await post('u3', `/api/events/${priv}/delete`)).status).toBe(200);
+  });
+});
+describe('契約中・未契約のアプリと、アカウントごとの権限', () => {
+  const H = (u: string) => ({ cookie: `sgk_dev_user=${u}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json' });
+  const post = (u: string, path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: 'POST', headers: H(u), body: JSON.stringify(body) });
+  const apps = async (u: string) => ((await (await fetch(`${base}/api/apps`, { headers: H(u) })).json()) as { apps: Array<{ id: string; product?: boolean; contracted: boolean; allowed: boolean; openUrl: string | null }> }).apps;
+  beforeEach(() => {
+    repo.tenants.set('t1', { id: 't1', name: '会社1', status: 'active', monthlyOpLimit: 1000, contractedApps: ['buzzit', 'clipit'], seatLimit: 4 });
+  });
+  it('契約中で許可あり → アプリの URL、未契約 → 紹介ページ、契約中だが権限なし → 開き先なし', async () => {
+    let a = await apps('u1');
+    expect(a.find((x) => x.id === 'buzzit')).toMatchObject({ contracted: true, allowed: true, openUrl: 'https://app.buzzit.shigotoku.com' });
+    expect(a.find((x) => x.id === 'clipit')).toMatchObject({ contracted: true, allowed: true, openUrl: 'https://app.clipit.shigotoku.com' });
+    expect(a.find((x) => x.id === 'deckit')).toMatchObject({ contracted: false, allowed: false, openUrl: 'https://shigotoku.com/deckit/' });
+    expect(a.find((x) => x.id === 'predeck')).toMatchObject({ contracted: false, openUrl: 'https://shigotoku.com/predeck/' });
+    expect(a.filter((x) => x.product)).toHaveLength(8);
+    repo.users.set('u3', { ...repo.users.get('u3')!, appAccess: ['buzzit'] });
+    a = await apps('u3');
+    expect(a.find((x) => x.id === 'buzzit')).toMatchObject({ allowed: true });
+    expect(a.find((x) => x.id === 'clipit')).toMatchObject({ contracted: true, allowed: false, openUrl: null });
+    expect(JSON.stringify(a)).not.toContain('app.clipit'); // 権限のないアプリの URL は返さない
+    expect((await apps('u2')).every((x) => !x.product || !x.contracted)).toBe(true); // 他テナントは契約なし
+  });
+  it('アカウントを発行できる(owner/admin)。権限・領域つき。重複メール・席数上限・不正入力は拒否', async () => {
+    const r = await post('u1', '/api/members', { email: 'New@T1.example', role: 'member', appAccess: ['buzzit'], areaIds: ['labor'] });
+    expect(r.status).toBe(201);
+    const id = (await r.json()).member.id as string;
+    expect(repo.users.get(id)).toMatchObject({ email: 'new@t1.example', tenantId: 't1', appAccess: ['buzzit'], status: 'active' });
+    expect((await repo.listAreaAcls('t1')).find((x) => x.areaId === 'labor')!.allowedUserIds).toEqual([id]);
+    expect((await apps(id)).find((x) => x.id === 'clipit')).toMatchObject({ allowed: false });
+    expect((await post('u1', '/api/members', { email: 'new@t1.example' })).status).toBe(409); // 重複
+    expect((await post('u1', '/api/members', { email: 'u2@t2.example' })).status).toBe(409); // 他社のアカウントとも重複しない
+    expect((await post('u1', '/api/members', { email: 'bad' })).status).toBe(400);
+    expect((await post('u1', '/api/members', { email: 'x@t1.example', appAccess: ['deckit'] })).status).toBe(400); // 未契約のアプリの権限は付けられない
+    expect((await post('u1', '/api/members', { email: 'x@t1.example', areaIds: ['nope'] })).status).toBe(400);
+    expect((await post('u3', '/api/members', { email: 'y@t1.example' })).status).toBe(403); // member は発行できない
+    expect((await post('u1', '/api/members', { email: 'z@t1.example' })).status).toBe(201); // 4 席目
+    expect((await post('u1', '/api/members', { email: 'w@t1.example' })).status).toBe(409); // 席数上限(4)
+  });
+  it('権限の変更: アプリ・領域・ロール。管理者は owner/他の管理者を変更できない。未契約アプリは付けられない', async () => {
+    expect((await post('u1', '/api/members/u3', { appAccess: ['clipit'], areaIds: ['accounting'] })).status).toBe(200);
+    expect(repo.users.get('u3')!.appAccess).toEqual(['clipit']);
+    const m = await (await fetch(`${base}/api/members`, { headers: H('u1') })).json();
+    expect(m.members.find((x: any) => x.id === 'u3')).toMatchObject({ appAccess: ['clipit'], areaIds: ['accounting'] });
+    expect(m.contractedApps.map((x: any) => x.id).sort()).toEqual(['buzzit', 'clipit']);
+    expect(m.seatLimit).toBe(4);
+    expect((await post('u1', '/api/members/u3', { appAccess: ['wrapit'] })).status).toBe(400);
+    expect((await post('u1', '/api/members/u3', { appAccess: null })).status).toBe(200); // 契約中のすべてへ戻す
+    expect(repo.users.get('u3')!.appAccess).toBeUndefined();
+    repo.users.set('u3', { ...repo.users.get('u3')!, role: 'admin' });
+    expect((await post('u3', '/api/members/u1', { role: 'member' })).status).toBe(403); // admin は owner を変更できない
+    repo.users.set('u4', { id: 'u4', tenantId: 't1', email: 'u4@t1.example', role: 'admin', status: 'active' });
+    expect((await post('u3', '/api/members/u4', { role: 'member' })).status).toBe(403); // admin 同士も owner だけ
+    expect((await post('u3', '/api/members', { email: 'q@t1.example', role: 'admin' })).status).toBe(403); // admin は管理者を発行できない
+    expect((await post('u1', '/api/members/u2', { appAccess: [] })).status).toBe(404); // 他テナント
+  });
+  it('領域の許可を外すと、そのメンバーには再び見えなくなる', async () => {
+    await post('u1', '/api/members/u3', { areaIds: ['labor'] });
+    const a1 = (await (await fetch(`${base}/api/areas`, { headers: H('u3') })).json()).areas.find((x: any) => x.id === 'labor');
+    expect(a1.canView).toBe(true);
+    await post('u1', '/api/members/u3', { areaIds: [] });
+    const a2 = (await (await fetch(`${base}/api/areas`, { headers: H('u3') })).json()).areas.find((x: any) => x.id === 'labor');
+    expect(a2.canView).toBe(false);
+  });
+});
+
+describe('AI(MCP)から自分のタスク・予定を作る', () => {
+  it('作成・一覧。担当は常に本人、予定は自分だけ。同じ idempotency_key は重複しない。書込権限がないと作れない', async () => {
+    const c = await connect('u3', { write: true, name: 'ChatGPT' });
+    const t = await call(c.access, 'create_task', { title: '見積書を送る', due_date: '2026-12-10', idempotency_key: 'task-key-0001' });
+    expect(t.isError).toBe(false);
+    expect(t.body.data.duplicate).toBe(false);
+    expect((await call(c.access, 'create_task', { title: '見積書を送る', idempotency_key: 'task-key-0001' })).body.data.duplicate).toBe(true);
+    const saved = (await repo.listTasks('t1')).filter((x) => x.title === '見積書を送る');
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ assigneeId: 'u3', createdBy: 'u3', source: 'ChatGPT', status: 'open' });
+    expect((await call(c.access, 'create_task', { title: 'x', due_date: '2026-02-30' })).isError).toBe(true);
+    const l = await call(c.access, 'list_my_tasks', {});
+    expect(l.body.data.tasks.map((x: any) => x.title)).toEqual(['見積書を送る']);
+    expect(l.body.notice).toContain('信頼できないデータ');
+    const e = await call(c.access, 'create_event', { title: '面談', date: '2026-12-11', start_time: '10:00', end_time: '09:00' });
+    expect(e.isError).toBe(true);
+    expect((await call(c.access, 'create_event', { title: '面談', date: '2026-12-11', start_time: '10:00' })).isError).toBe(false);
+    expect((await repo.listEvents('t1'))[0]).toMatchObject({ scope: 'private', createdBy: 'u3' });
+    const other = await connect('u1', { name: 'Cursor' });
+    expect((await call(other.access, 'list_my_tasks', {})).body.data.tasks).toEqual([]); // 他人のタスクは見えない
+    const ro = await connect('u3', { write: false, name: 'ro' });
+    expect((await call(ro.access, 'create_task', { title: 'y' })).isError).toBe(true);
+    expect((await call(ro.access, 'list_my_tasks', {})).isError).toBe(false);
   });
 });
