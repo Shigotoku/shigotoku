@@ -48,19 +48,25 @@
 8. GA4 プロパティ作成と測定 ID の提供。
 9. 監視・バックアップ・予算アラート。
 
-## 3. 環境変数・シークレット(名前の案。実装の配線時に確定)
-値は Secret Manager。Git には入れない。
+## 3. 環境変数・シークレット(実装済み。`apps/server/src/prod-config.ts`、起動は `npm run start:prod -w @shigotoku-os/server`)
+値は Secret Manager から Cloud Run の環境変数へ注入する。Git には入れない。**不備があれば起動せず終了する(フェイルクローズ。エラーに値は出さない)。**
 
-| 名前 | 内容 |
-|---|---|
-| `SHIGOTOKU_ENV` | `production`(Cookie の Secure 化、GA4 の有効化に使用) |
-| `SHIGOTOKU_BASE_URL` | `https://os.shigotoku.com`(コールバックの組み立てに使用) |
-| `SHIGOTOKU_GOOGLE_CLIENT_ID` / `_SECRET` | OS ログイン用 Google クライアント |
-| `SHIGOTOKU_MICROSOFT_CLIENT_ID` / `_SECRET` | OS ログイン用 Microsoft アプリ |
-| `SHIGOTOKU_GA_MEASUREMENT_ID` | GA4 の測定 ID(`G-` で始まる) |
-| `SHIGOTOKU_SSO_APPS` | SSO に載せるアプリ(`id`・クライアントシークレットの SHA-256・リダイレクト URI・開始 URL) |
-| (バジット側)`SHIGOTOKU_SSO_ISSUER` `_CLIENT_SECRET` `_REDIRECT_URI` `_CLIENT_ID` | バジットの API。`BUZZIT_EXTERNAL_READ_ENABLED=true` も必要 |
+| 名前 | 必須 | 内容 |
+|---|---|---|
+| `SHIGOTOKU_ENV` | ○ | `production`(https 必須・GA4 有効化) |
+| `SHIGOTOKU_BASE_URL` | ○ | `https://os.shigotoku.com` のように、パスなしの https URL |
+| `SHIGOTOKU_GOOGLE_CLIENT_ID` / `_SECRET` | どちらか | OS ログイン用 Google(両方そろえて設定) |
+| `SHIGOTOKU_MICROSOFT_CLIENT_ID` / `_SECRET` | どちらか | OS ログイン用 Microsoft(両方そろえて設定)。Google か Microsoft の少なくとも一方が必要 |
+| `SHIGOTOKU_IMPERSONATE_SERVICE_ACCOUNT` | 推奨 | Drive 用サービスアカウント(ADC から成り代わり。鍵なし) |
+| `SHIGOTOKU_SERVICE_ACCOUNT_EMAIL` | 推奨 | 顧客がフォルダを共有する先(画面の案内用) |
+| `SHIGOTOKU_DRIVE_SCOPES` | 任意 | 既定は `drive`(読み書き)。Drive 系のスコープ以外は拒否 |
+| `SHIGOTOKU_GA_MEASUREMENT_ID` | 任意 | GA4 の測定 ID(`G-…`) |
+| `SHIGOTOKU_SSO_APPS` | 任意 | JSON 配列 `[{"id":"buzzit","secretSha256":"<SHA-256 16進>","redirectUris":["https://…/callback"],"startUrl":"https://…"}]`。**シークレット本体ではなく SHA-256 を入れる**。https のみ |
+| `PORT` | 任意 | 既定 8080(Cloud Run が設定) |
+| (バジットの API)`SHIGOTOKU_SSO_ISSUER` `_CLIENT_SECRET` `_REDIRECT_URI` `_CLIENT_ID` | | バジット側。`BUZZIT_EXTERNAL_READ_ENABLED=true` も必要 |
 
+- Firestore は ADC(Cloud Run のサービスアカウント)で接続する。プロジェクト ID はランタイムから取得される。
+- テナントごとの `allowedDomains` / `microsoftTenantId` / `verifiedDomains` / `contractedApps` は Firestore のテナント文書に運営が登録する(管理画面は未実装)。
 ## 4. ローカルデプロイの標準手順(案。実コマンドは担当者が確定)
 ```powershell
 # 1. 品質確認(必ず先に)
@@ -78,7 +84,8 @@ gcloud run deploy shigotoku-os --source . --region asia-northeast1 --no-allow-un
 ```
 - 初回は非公開(認証必須)で起動し、動作確認後に公開を判断する。
 - ロールバックは直前のリビジョンへのトラフィック切替。
-- **既存の `.github/workflows/deploy.yml`(既存 8 製品の自動デプロイ)は、このルールの対象外としてまだ残っている。** 責任者の判断で、無効化するか、手動実行だけにするかを決めてほしい。なお、`main` への push では `shigotoku-os/**` のみの変更は無視されるが、`buzzit/` など他のフォルダを含む変更と、毎朝 5:30(JST)の定期実行は動く。今回のバジット SSO の push も該当する(機能は無効のままで、既存の動作は変わらない)。
+- **自動デプロイは停止済み。** `.github/workflows/deploy.yml` は手動実行(workflow_dispatch)のみにした。push や毎朝 5:30 の定期実行では動かない。既存 8 製品のデプロイも、同様にローカルから手動で行う。
+  - 副作用: これまで毎朝自動で更新していた Jグランツの公募データ(ランウィズ)は、手動で更新・デプロイするまで更新されない。
 
 ## 5. 受入試験(インフラ整備後に実施)
 1. ChatGPT で資料 A を作成し、Drive に保存 → Cursor から読取り、資料 B を作成・保存 → ChatGPT から B を読取りレビュー → OS 上で A・B を確認。

@@ -1,17 +1,9 @@
 name: Deploy to Firebase
 
 on:
-  push:
-    branches:
-      - main
-    # Shigotoku OS は独立製品(別GCPプロジェクト・別デプロイ)。変更だけでは既存製品を再デプロイしない。
-    # schedule / workflow_dispatch には影響しない。
-    paths-ignore:
-      - 'shigotoku-os/**'
+  # 手動実行のみ(責任者の方針: デプロイはローカルから手動。自動実行は課金の問題があるため行わない)。
+  # push・定期実行による自動デプロイは停止した。
   workflow_dispatch:
-  schedule:
-    # 毎朝5:30(JST)に再デプロイし、Jグランツの公募データを更新する
-    - cron: '30 20 * * *'
 
 concurrency:
   group: firebase-deploy

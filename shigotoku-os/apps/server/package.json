@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch src/index.ts",
     "start": "node src/index.ts",
+    "start:prod": "node src/prod-os.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
