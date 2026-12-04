@@ -13,19 +13,19 @@ Phase 0〜4 のローカル実装と、実 Drive・実 Cursor(MCP・CLI)での�
 | 実 **Grok Build CLI**(`grok` 2.0.9, Windows) | 取得→変更→自己テスト→コミット、重複防止、STOP、requeue、タイムアウト、**実 Drive 保存 + 修正依頼 3 往復(上限で FAILED)**を確認(`npm run live:bridge:cli`) |
 | 実 **Cursor CLI**(`cursor-agent`) | **未検証**(未導入)。Grok の結果を Cursor の結果として扱わない |
 | AI Bridge の構造 | 実行エンジンはアダプター方式(cursor-cli / grok-cli / mock)。ジョブごとに基点コミット固定 + 独立 worktree。auto-approve は `isolation: verification` かつ remote なしのみ。`unattendedApproved: false` の間は常時運転不可。OS レベルの隔離(ネットワーク・コマンド・ファイル)は未実装 |
-| 一般ユーザー向け画面(`/app`) | ローカル実装済み(ダッシュボード・保存先・AI 接続と解除・成果物と承認)。メンバー管理(権限変更・削除と AI 接続の失効)、使用量(6 か月)、監査ログ(直近 200 件。インスタンスのメモリ上)も実装。ファイル検索・プレビューは「準備中」。試験は `os-app.test.ts`(Mock Drive)。実ブラウザでの目視確認と Google ログインは未 |
+| 一般ユーザー向け画面(`/app`) | ローカル実装済み(ダッシュボード・保存先・AI 接続と解除・成果物と承認)。メンバー管理(権限変更・削除と AI 接続の失効)、使用量(6 か月)、監査ログ(直近 200 件。インスタンスのメモリ上)も実装。ファイル検索・プレビュー(許可フォルダ内のみ。他テナントは 404)も実装。試験は `os-app.test.ts`(Mock Drive)。実ブラウザでの目視確認と Google ログインは未 |
 
 ## 模擬(SDK・Mock・エミュレータ)での確認のみ
 - MCP の模擬クライアント(MCP SDK)による試験: 失効・リフレッシュ回転と再利用検知・テナント越境・不正 ID・プロンプトインジェクション・レート制限・監査ログに秘密が入らないこと・サーバー再起動後の継続。
 - Firestore エミュレータ(Java 21 が必要。`firebase emulators:exec --only firestore --project demo-shigotoku-os "npx vitest run"`): 130 件合格。テナント分離、並行加算、冪等性、OAuth 状態の永続化と原子的な 1 回限り利用。
-- 通常実行(エミュレータなし): 134 合格 / 8 スキップ。エミュレータ付き: 142 合格。
+- 通常実行(エミュレータなし): 141 合格 / 8 スキップ(エミュレータ付きは 149)。
 - AI Bridge のジョブキューはローカルファイル(FsJobStore)。Firestore のリースは未実装。
 
 ## 未実施
 - 実 ChatGPT からの接続(外部 HTTPS の公開が必要。承認前は実施しない)。
 - Google ログイン(本番)。現在は dev login のみで、`NODE_ENV` / `SHIGOTOKU_ENV` が production だと起動時に拒否される。
 - Firestore・KMS・Secret Manager の実環境、Cloud Run、DNS、本番デプロイ。
-- 一般ユーザー向け画面の残り: ファイル検索・プレビュー(API も未実装)。監査ログの永続化(本番は Cloud Logging / Firestore)。
+- 監査ログ表示の永続化(本番は Cloud Logging / Firestore)。
 - 実 CLI 経由の Drive 保存、WSL での CLI、最大試行 3 回の実 CLI 通し、契約上の無人実行・費用上限の確認(人が確認)。
 
 ## GCP の状況
@@ -36,6 +36,9 @@ Phase 0〜4 のローカル実装と、実 Drive・実 Cursor(MCP・CLI)での�
 2. 機密クライアントの `client_secret` の保存時暗号化。
 3. drive.file + Picker で企業共有が成立するか(REQ-DRV-010)の検証。
 4. Bridge ジョブキューの Firestore 化。
+
+## アプリ・コネクタ(ADR-OS-0021 スパイク)
+OS 側は実装・試験済み(アプリ宛てトークン + `/oauth/introspect`)。バジット本体は未変更(uid・キャラの対応づけ等の設計が必要。ADR 追記を参照)。バジットの既存キー方式は残す。必須受入試験(資料 A→B→レビュー、越境・解除後の拒否)は模擬クライアントで合格。実クライアントは GCP 整備後。
 
 ## 製品方針(アプリ × AI)
 シゴトクOS は「シゴトクのアプリを簡単に使い始め、AI に簡単につなげる入口」。画面の最初のタブは「アプリ」で、アプリごとに『AI にできること』『つなぎ方』『AI に送る依頼文』を示す。**当面は各アプリの既存の AI 連携(例: バジットの MCP = キー方式)の手順を 1 か所に集めるだけ**で、OS の 1 回の認可で複数アプリに接続する統合は未実装(次の設計課題: アプリ側 MCP をどう OS の認可・監査・テナントに載せるか)。カタログで『利用できます』にしているのはバジットと OS 資料のみ(事実に基づく)。他アプリは『準備中』。

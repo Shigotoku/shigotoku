@@ -18,6 +18,43 @@ export interface ReconRow {
 
 export type FilingRoute = "software" | "free-etax" | "paper";
 
+export type PayStatus = "none" | "issued" | "paying" | "paid";
+
+export interface AuthorityRow {
+  id: "nat" | "pref" | "city";
+  filed: boolean;
+  receiptNo: string;
+  amount: number;
+  pay: PayStatus;
+  paidDate: string;
+}
+
+/** 申告・納税の進捗（e-Tax / eLTAX / 納付 / 証跡 / 翌期繰越） */
+export interface FilingProgress {
+  accounts: { etax: boolean; cert: boolean; eltax: boolean };
+  authorities: AuthorityRow[];
+  checks: Record<string, boolean>;
+  accountingLoss: number;
+  taxLoss: number;
+  refund: number;
+  taxAdjusted: boolean;
+  changedAfterAdjust: boolean;
+}
+
+export const DEFAULT_FILING: FilingProgress = {
+  accounts: { etax: false, cert: false, eltax: false },
+  authorities: [
+    { id: "nat", filed: false, receiptNo: "", amount: 0, pay: "none", paidDate: "" },
+    { id: "pref", filed: false, receiptNo: "", amount: 0, pay: "none", paidDate: "" },
+    { id: "city", filed: false, receiptNo: "", amount: 0, pay: "none", paidDate: "" },
+  ],
+  checks: {},
+  accountingLoss: 0,
+  taxLoss: 0,
+  refund: 0,
+  taxAdjusted: false,
+  changedAfterAdjust: false,
+};
 export interface TermData {
   termNo: number;
   startDate: string;
@@ -43,6 +80,7 @@ export interface TermData {
   recon?: ReconRow[];
   route?: FilingRoute;
   bs?: { assets: number; liabilities: number; equity: number };
+  filingProg?: FilingProgress;
   done: Record<string, boolean>;
   monthly: Record<string, Record<string, boolean>>;
   filedDate: string;

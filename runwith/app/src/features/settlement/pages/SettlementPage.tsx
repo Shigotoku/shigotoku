@@ -14,6 +14,7 @@ import {
 import type { Ctx } from "../components/ui";
 import OverviewTab from "../components/OverviewTab";
 import CompanionTab from "../components/CompanionTab";
+import FilingTab from "../components/FilingTab";
 import TaxTab from "../components/TaxTab";
 import InterimTab from "../components/InterimTab";
 import MonthlyTab from "../components/MonthlyTab";
@@ -24,6 +25,7 @@ const STORAGE_KEY = "settlement-v2";
 
 const TABS = [
   { id: "companion", label: "伴走（今日やること）" },
+  { id: "filing", label: "申告・納税" },
   { id: "overview", label: "進め方" },
   { id: "tax", label: "税額計算" },
   { id: "interim", label: "中間申告" },
@@ -243,6 +245,7 @@ export default function SettlementPage() {
       </div>
 
       {tab === "companion" && <CompanionTab ctx={ctx} />}
+      {tab === "filing" && <FilingTab ctx={ctx} />}
       {tab === "overview" && <OverviewTab ctx={ctx} toggleDone={toggleDone} />}
       {tab === "tax" && <TaxTab ctx={ctx} />}
       {tab === "interim" && <InterimTab ctx={ctx} />}

@@ -221,6 +221,36 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     res.json({ status: 'ok' });
   });
 
+  // --- ファイル検索・プレビュー(画面用。MCP と同じ ScopedStorage = 許可されたフォルダの中だけ。本文はテキストとして返す) ---
+  const docUser = async (req: express.Request, res: express.Response) => {
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.status(401).json({ error: 'unauthorized' });
+    if (!limiter.allow(`ui:${user.id}`)) return void res.status(429).json({ error: 'rate_limited' });
+    const binding = await resolveBinding(deps.repo, user.id, user.tenantId);
+    if (!binding) return void res.status(409).json({ error: 'drive_not_connected' });
+    return { user, storage: await deps.resolveStorage(binding) };
+  };
+  app.get('/api/documents/search', async (req, res) => {
+    const ctx = await docUser(req, res);
+    if (!ctx) return;
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 200) : '';
+    if (!q) return void res.status(400).json({ error: 'INVALID' });
+    const items = await ctx.storage.search(q, 20);
+    audit({ event: 'ui_search', user_id: ctx.user.id, tenant_id: ctx.user.tenantId, results: items.length });
+    res.json({ results: items.map((m) => ({ id: m.id, title: m.name, mimeType: m.mimeType, modifiedTime: m.modifiedTime, url: m.url })) });
+  });
+  app.get('/api/documents/:id', async (req, res) => {
+    const ctx = await docUser(req, res);
+    if (!ctx) return;
+    try {
+      const r = await ctx.storage.read(String(req.params.id), 0, 20_000);
+      audit({ event: 'ui_read', user_id: ctx.user.id, tenant_id: ctx.user.tenantId, document_id: r.meta.id });
+      res.json({ id: r.meta.id, title: r.meta.name, url: r.meta.url, content: r.text ?? null, totalChars: r.totalChars, truncated: r.nextOffset !== undefined && r.nextOffset !== null, unsupportedReason: r.unsupportedReason ?? null });
+    } catch {
+      res.status(404).json({ error: 'NOT_FOUND' }); // 範囲外・存在しないを区別しない
+    }
+  });
+
   // --- 使用量・監査ログ(owner / admin のみ) ---
   app.get('/api/usage', async (req, res) => {
     const user = await adminOf(req, res, true);

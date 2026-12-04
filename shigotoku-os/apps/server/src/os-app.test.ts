@@ -795,6 +795,7 @@ describe('一般ユーザー向け画面(/app)', () => {
     expect(html).toContain('成果物ライブラリ');
     expect(html).toContain('準備中'); // 未実装機能は準備中と明示
     expect(html).not.toMatch(/innerHTML/); // データは textContent で描画(XSS 対策)
+    expect(() => new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1]!)).not.toThrow(); // 画面の JS が構文エラーでないこと
   });
 
   it('/api/me は本人のテナントの情報だけを返し、未ログインは 401。秘密は含まない', async () => {
@@ -946,5 +947,26 @@ describe('アプリ・コネクタ(ADR-OS-0021 のスパイク: OS 発行トー�
     repo.tenants.set('t2', { ...repo.tenants.get('t2')!, status: 'suspended' });
     expect(await (await introspect(c2.access)).json()).toEqual({ active: false });
     expect(JSON.stringify(audits)).not.toContain(c.access); // 監査ログにトークンを残さない
+  });
+});
+
+describe('画面のファイル検索・プレビュー(許可フォルダの中だけ)', () => {
+  const H = (u: string) => ({ cookie: `sgk_dev_user=${u}` });
+  it('自分の保存先の中だけ検索・読取でき、他テナントの資料は見えず読めない', async () => {
+    const s = (await (await fetch(`${base}/api/documents/search?q=${encodeURIComponent('事業計画')}`, { headers: H('u1') })).json()) as { results: Array<{ id: string }> };
+    expect(s.results.map((x) => x.id)).toContain('doc1');
+    const none = (await (await fetch(`${base}/api/documents/search?q=${encodeURIComponent('営業資料')}`, { headers: H('u1') })).json()) as { results: unknown[] };
+    expect(none.results).toHaveLength(0); // 他テナント(R2)の資料は見えない
+    const r = await fetch(`${base}/api/documents/doc1`, { headers: H('u1') });
+    expect(((await r.json()) as { content: string }).content).toContain('t1 の資料');
+    expect((await fetch(`${base}/api/documents/doc2`, { headers: H('u1') })).status).toBe(404); // 他テナント
+    expect((await fetch(`${base}/api/documents/R2`, { headers: H('u1') })).status).toBe(404);
+  });
+  it('未ログイン 401、キーワードなし 400、保存先未設定 409', async () => {
+    expect((await fetch(`${base}/api/documents/search?q=a`)).status).toBe(401);
+    expect((await fetch(`${base}/api/documents/search`, { headers: H('u1') })).status).toBe(400);
+    repo.tenantBindings.delete('t1');
+    repo.bindings.delete('u1');
+    expect((await fetch(`${base}/api/documents/search?q=a`, { headers: H('u1') })).status).toBe(409);
   });
 });

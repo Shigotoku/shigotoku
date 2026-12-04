@@ -34,7 +34,7 @@ button.danger{background:var(--bad)}code{background:#eef;padding:2px 6px;border-
 <section id="artifacts"><div class="card"><h2>成果物ライブラリ</h2><div id="arts"></div></div></section>
 <section id="members"><div class="card"><h2>メンバーと権限</h2><p class="mut">owner / admin だけが見られます。削除すると、そのメンバーの AI 接続もすべて解除されます。</p><div id="memb"></div></div></section>
 <section id="usage"><div class="card"><h2>使用量</h2><div id="usg"></div></div><div class="card"><h2>監査ログ</h2><div id="aud"></div></div></section>
-<section id="search"><div class="card soon"><h2>ファイル検索・プレビュー</h2><p>準備中です。現在は ChatGPT / Cursor から検索・読取できます。</p></div></section>
+<section id="search"><div class="card"><h2>ファイル検索・プレビュー</h2><p class="mut">保存先に指定したフォルダの中だけを検索します。</p><div><input id="q" placeholder="キーワード" style="padding:6px;width:60%"> <button id="qgo" class="act">検索</button></div><div id="qres" style="margin-top:10px"></div><pre id="prev" style="white-space:pre-wrap;background:#fafafa;border:1px solid var(--line);border-radius:6px;padding:10px;display:none;max-height:420px;overflow:auto"></pre></div></section>
 </main>
 <script>
 const $=(id)=>document.getElementById(id);
@@ -80,6 +80,11 @@ async function loadMembers(){const box=$('memb');const r=await api('/api/members
 async function loadUsage(){const u=await api('/api/usage');const box=$('usg');if(!u.ok){box.replaceChildren(el('p','owner / admin のみ表示できます。','mut'));$('aud').replaceChildren();return}
  box.replaceChildren(el('p','AI からの操作回数(月ごと)。上限: '+(u.body.monthlyLimit??'-'),'mut'),table(['月','回数'],(u.body.months||[]).map((m)=>[m.period,m.count])));
  const a=await api('/api/audit');const ev=a.body.events||[];$('aud').replaceChildren(el('p',(a.body.note||'')+'(秘密情報は記録されません)','mut'),ev.length?table(['日時','出来事','詳細'],ev.map((e)=>[fmt(e.ts),e.event,Object.entries(e).filter(([k])=>!['ts','event','tenant_id'].includes(k)).map(([k,v])=>k+'='+v).join(' ')])):el('p','まだありません。','mut'))}
+async function doSearch(){const q=$('q').value.trim();const box=$('qres');$('prev').style.display='none';if(!q)return;const r=await api('/api/documents/search?q='+encodeURIComponent(q));
+ if(!r.ok){box.replaceChildren(el('p',r.status===409?'保存先が未設定です。「保存先」から設定してください。':'検索できませんでした: '+(r.body.error||r.status),'bad'));return}
+ const rows=r.body.results||[];if(!rows.length){box.replaceChildren(el('p','見つかりませんでした。','mut'));return}
+ box.replaceChildren(table(['タイトル','更新',''],rows.map((d)=>{const b=el('button','プレビュー','act');b.onclick=async()=>{const x=await api('/api/documents/'+encodeURIComponent(d.id));const p=$('prev');p.style.display='block';p.textContent=x.ok?(x.body.content??('(本文を表示できません: '+(x.body.unsupportedReason||'非対応の形式')+')'))+(x.body.truncated?'\\n…(以降は省略)':''):'読み込めませんでした';};return [d.title,fmt(d.modifiedTime),b]})))}
+$('qgo').onclick=doSearch;$('q').onkeydown=(e)=>{if(e.key==='Enter')doSearch()};
 async function loadApps(){const r=await api('/api/apps');const box=$('applist');box.replaceChildren();
  for(const a of r.body.apps||[]){const c=el('div');c.className='card';c.style.cssText='margin:10px 0;'+(a.status==='soon'?'opacity:.6':'');
   const head=el('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px';head.appendChild(el('b',a.name));head.appendChild(el('span',a.status==='available'?'利用できます':'準備中',a.status==='available'?'ok':'mut'));c.appendChild(head);c.appendChild(el('p',a.tagline,'mut'));
