@@ -1,4 +1,4 @@
-﻿# AI_BRIDGE_REAL_TEST_REPORT
+# AI_BRIDGE_REAL_TEST_REPORT
 
 状態: **実 Drive 試験を 2026-12-03 に実施。実行できた項目はすべて PASS。** 手動確認が必要な項目(実トークン失効・実 ChatGPT/Cursor・実 Cursor CLI)は未実施。ADC は admin@shigotoku.com の impersonation(検証専用)。
 
@@ -19,7 +19,7 @@
 | D5 | 修正依頼の保存と再キュー | PASS | (疑似 Drive も PASS) |
 | D6/D7 | レビュー OK → 承認待ち → 人間の承認で完了 | PASS | (疑似 Drive も PASS) |
 | D8/D9 | 禁止操作・未許可リポジトリ・STOP の拒否 | PASS | (疑似 Drive も PASS) |
-| D10 | 実 Cursor CLI(cursor-agent)実行 | 未実施 | - |
+| D10 | 実 CLI(Grok Build `grok`)実行 | PASS(2026-12-04。AI_BRIDGE_SETUP.md の実機検証結果) | - |
 
 ## 4. 残存課題
 - ジョブキューはローカルのファイル。複数 PC・正式運用では Firestore のリースが必要。

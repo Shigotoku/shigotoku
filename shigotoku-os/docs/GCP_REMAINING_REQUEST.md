@@ -1,4 +1,4 @@
-﻿# GCP 残作業依頼書(2026-12-03)
+# GCP 残作業依頼書(2026-12-03)
 
 実 Drive 試験を進める中で、ユーザー(管理者)側の操作が必要なもの、および本番化までに必要なものを整理する。Cursor 側では GCP の設定変更・DNS 変更・鍵の作成は行っていない。
 
@@ -42,3 +42,9 @@
 - 実行方法(導入後): エミュレータ起動 → `FIRESTORE_EMULATOR_HOST=localhost:8080 npx vitest run apps/server/src/repository.contract.test.ts`
 - GCP 側(承認後): Firestore(東京・Native モード)作成、`os-api-runtime` / `mcp-runtime` への最小権限(datastore.user)、複合索引は現状不要(単一フィールド照会のみ)。
 - KMS: 鍵リング(東京)・鍵の作成、`os-api-runtime` への `cloudkms.cryptoKeyEncrypterDecrypter`(当該鍵のみ)。作成後に `CloudKmsKeyProvider` へ実クライアントを注入して検証する。
+
+
+## 6. 2026-12-04 更新
+- Java 21 と firebase-tools は導入済みで、Firestore エミュレータ試験は 130 件合格(§5 の依頼は解消)。
+- 追加依頼(承認後): Firestore に `oauth_client / oauth_txn / oauth_code / oauth_access / oauth_refresh` の `expireAt` フィールドで TTL ポリシーを設定。複数インスタンスでも接続が切れないようにするため OAuth 状態は Firestore に置く(実装済み)。
+- 実 Cursor の MCP 接続・実 CLI 試験は完了。実 ChatGPT 接続には外部 HTTPS(Cloud Run の mcp.shigotoku.com、承認後)が必要。
