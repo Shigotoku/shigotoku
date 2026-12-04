@@ -804,3 +804,16 @@ describe('一般ユーザー向け画面(/app)', () => {
     expect(JSON.stringify(m)).not.toMatch(/token|secret|password/i);
   });
 });
+
+describe('アプリカタログ(/api/apps)', () => {
+  it('未ログインは 401。ログイン済みなら、利用できるアプリと準備中のアプリを事実どおり返す', async () => {
+    expect((await fetch(`${base}/api/apps`)).status).toBe(401);
+    const r = (await (await fetch(`${base}/api/apps`, { headers: { cookie: 'sgk_dev_user=u1' } })).json()) as { apps: Array<{ id: string; status: string; aiCan: string[]; steps: string[] }> };
+    const buzz = r.apps.find((a) => a.id === 'buzzit')!;
+    expect(buzz.status).toBe('available');
+    expect(buzz.steps.length).toBeGreaterThan(3);
+    const soon = r.apps.filter((a) => a.status === 'soon');
+    expect(soon.length).toBeGreaterThan(0);
+    for (const a of soon) expect(a.aiCan).toEqual([]); // 準備中のアプリに「できること」を書かない
+  });
+});

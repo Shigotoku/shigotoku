@@ -12,6 +12,7 @@ import type { ShigotokuOAuthProvider } from './oauth.ts';
 import { createMcpServer } from './tools.ts';
 
 /** ログイン済みユーザーの特定。本番は Google ログイン(REQ-DRV-009)で実装する。ここは差し替え点 */
+import { APP_CATALOG } from './apps-catalog.ts';
 import { appHtml } from './ui.ts';
 
 export interface IdentityProvider {
@@ -148,6 +149,11 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
     res.type('html').send(appHtml());
+  });
+  app.get('/api/apps', async (req, res) => {
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.status(401).json({ error: 'unauthorized' });
+    res.json({ apps: APP_CATALOG });
   });
   app.get('/api/me', async (req, res) => {
     const user = await deps.identity.currentUser(req);

@@ -26,6 +26,7 @@ button.danger{background:var(--bad)}code{background:#eef;padding:2px 6px;border-
 <header><b>Shigotoku OS</b><span id="who" class="mut">読み込み中…</span></header>
 <nav id="tabs" role="tablist"></nav>
 <main>
+<section id="apps"><div class="card"><h2>アプリ</h2><p class="mut">シゴトクのアプリを、AI(ChatGPT など)につなげて使えます。アプリを選ぶと、つなぎ方と「AIに頼む文」が見られます。</p><div id="applist"></div></div></section>
 <section id="dashboard"><div class="card"><h2>ダッシュボード</h2><div id="dash"></div></div></section>
 <section id="storage"><div class="card"><h2>保存先(Google Drive)</h2><div id="folder"></div></div></section>
 <section id="connect"><div class="card"><h2>ChatGPT / Cursor を接続する</h2><div id="howto"></div></div>
@@ -39,7 +40,7 @@ button.danger{background:var(--bad)}code{background:#eef;padding:2px 6px;border-
 const $=(id)=>document.getElementById(id);
 const H={'X-Requested-With':'shigotoku'};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-const TABS=[['dashboard','ダッシュボード'],['storage','保存先'],['connect','AI 接続'],['artifacts','成果物'],['members','メンバー'],['usage','使用量・監査'],['search','検索']];
+const TABS=[['apps','アプリ'],['dashboard','ダッシュボード'],['storage','保存先'],['connect','AI 接続'],['artifacts','成果物'],['members','メンバー'],['usage','使用量・監査'],['search','検索']];
 function show(id){for(const [k] of TABS){$(k).classList.toggle('on',k===id)}for(const b of $('tabs').children)b.setAttribute('aria-selected',String(b.dataset.id===id));if(location.hash!=='#'+id)history.replaceState(null,'','#'+id)}
 for(const [k,label] of TABS){const b=el('button',label);b.dataset.id=k;b.setAttribute('role','tab');b.onclick=()=>show(k);$('tabs').appendChild(b)}
 async function api(path,opt){const r=await fetch(path,{credentials:'same-origin',...opt,headers:{...H,...(opt&&opt.headers)}});if(r.status===401){location.href='/app';throw new Error('unauthorized')}let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,body:j}}
@@ -71,6 +72,14 @@ async function loadFolder(){const r=await api('/api/workspace/folder');const b=r
   const v=el('button','確認する','act');v.onclick=async()=>{const y=await api('/api/workspace/folder/verify',{method:'POST'});out.replaceChildren(el('p',y.ok?'保存先を登録しました。':'確認できませんでした: '+(y.body.error||y.status),y.ok?'ok':'bad'));if(y.ok)loadFolder()};
   out.replaceChildren(el('p','フォルダに、次の名前の空ファイルを作成してください: '+x.body.markerFileName),v)};
  box.appendChild(inp);box.appendChild(document.createTextNode(' '));box.appendChild(go);box.appendChild(out)}
-(async()=>{try{await loadMe();await Promise.all([loadConns(),loadArts(),loadFolder()])}catch(e){}show((location.hash||'#dashboard').slice(1))})();
+async function loadApps(){const r=await api('/api/apps');const box=$('applist');box.replaceChildren();
+ for(const a of r.body.apps||[]){const c=el('div');c.className='card';c.style.cssText='margin:10px 0;'+(a.status==='soon'?'opacity:.6':'');
+  const head=el('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px';head.appendChild(el('b',a.name));head.appendChild(el('span',a.status==='available'?'利用できます':'準備中',a.status==='available'?'ok':'mut'));c.appendChild(head);c.appendChild(el('p',a.tagline,'mut'));
+  if(a.status==='available'){
+   c.appendChild(el('h3','AI にできること'));const ul=el('ul');for(const t of a.aiCan)ul.appendChild(el('li',t));c.appendChild(ul);
+   const d=el('details');d.appendChild(el('summary','つなぎ方(約3分)'));const ol=el('ol');for(const s of a.steps)ol.appendChild(el('li',s));d.appendChild(ol);if(a.note)d.appendChild(el('p',a.note,'mut'));c.appendChild(d);
+   c.appendChild(el('h3','AI に送る依頼文の例'));for(const p of a.prompts){const row=el('div');row.style.cssText='display:flex;gap:8px;align-items:center;margin:4px 0';const cd=el('code',p);cd.style.flex='1';const b=el('button','コピー','act');b.onclick=async()=>{try{await navigator.clipboard.writeText(p);b.textContent='コピーしました'}catch(e){b.textContent='コピーできません'}};row.appendChild(cd);row.appendChild(b);c.appendChild(row)}}
+  box.appendChild(c)}}
+(async()=>{try{await loadMe();await Promise.all([loadApps(),loadConns(),loadArts(),loadFolder()])}catch(e){}show((location.hash||'#apps').slice(1))})();
 </script></body></html>`;
 }
