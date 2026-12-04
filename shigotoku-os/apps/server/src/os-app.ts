@@ -15,9 +15,12 @@ import { createMcpServer } from './tools.ts';
 import { APP_CATALOG } from './apps-catalog.ts';
 import { AREA_CATALOG } from './areas-catalog.ts';
 import { appHtml } from './ui.ts';
+import { mountLogin, type LoginConfig } from './login.ts';
 
 export interface IdentityProvider {
   currentUser(req: Request): Promise<User | null>;
+  /** ログイン方法(google / microsoft)。開発用ログインは未提供 */
+  sessionProvider?(req: Request): Promise<string | null>;
   loginUrl(next: string): string;
 }
 
@@ -54,7 +57,20 @@ export interface ConnectorApp {
   resource: string;
 }
 
+/** シングルサインオンの対象アプリ(ファーストパーティ)。OS がログインを担い、アプリは認可コードを受け取ってサーバー間で本人情報を受け取る */
+export interface SsoApp {
+  id: string;
+  secretSha256: string;
+  /** 戻り先(完全一致のみ許可) */
+  redirectUris: string[];
+  /** アプリ側のログイン開始 URL(OS のタイルから開く) */
+  startUrl: string;
+}
+
 export interface OsAppDeps {
+  /** Google / Microsoft ログイン。指定しなければ本番のログインは無効(開発用ログインのみ) */
+  login?: LoginConfig;
+  sso?: SsoApp[];
   /** GA4 の計測(本番のみ。analyticsFromEnv の結果を渡す)。未指定は計測しない */
   analytics?: { measurementId: string };
   connectors?: ConnectorApp[];
@@ -98,6 +114,22 @@ export function createOsApp(deps: OsAppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.get('/healthz', (_req, res) => void res.json({ status: 'ok' }));
+  if (deps.login) mountLogin(app, deps.repo, deps.login, (e) => audit(e));
+
+  // --- スマホの扱い(会社の設定)。block: 携帯端末からは画面も API も使えない。restrict(既定)は領域側で制限する。
+  // 注意: 端末の種類は User-Agent / Sec-CH-UA-Mobile による判定で、偽装できる。確実な端末の制御は、会社の ID 基盤
+  // (Google / Microsoft の端末ポリシー)側で行う。ここは『誤って個人のスマホで開いた』を防ぐための安全網。
+  const deviceMobile = (req: express.Request): boolean => req.headers['sec-ch-ua-mobile'] === '?1' || /Mobi|Android|iPhone|iPad|iPod/i.test(String(req.headers['user-agent'] ?? ''));
+  const mobileGate = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!deviceMobile(req)) return next();
+    const user = await deps.identity.currentUser(req);
+    const policy = user ? ((await deps.repo.getTenant(user.tenantId))?.mobilePolicy ?? 'restrict') : 'restrict';
+    if (policy !== 'block') return next();
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.path.startsWith('/api')) return void res.status(403).json({ error: 'mobile_blocked' });
+    res.status(403).type('html').send(page('スマートフォンでは使えません', '<p>この会社の設定により、Shigotoku OS はスマートフォンからは使えません。パソコンから開いてください。</p>'));
+  };
+  app.use(['/app', '/api', '/sso/authorize'], mobileGate);
 
   // OAuth 認可サーバー(PKCE・動的登録・失効のハンドラは公式 MCP SDK)
   app.use(
@@ -208,9 +240,94 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
         if (!a.product) return { ...rest, contracted: true, allowed: true, openUrl: null };
         const isContracted = contracted.has(a.id);
         const allowed = isContracted && (!user.appAccess || user.appAccess.includes(a.id));
-        return { ...rest, contracted: isContracted, allowed, openUrl: allowed ? (appUrl ?? null) : !isContracted ? (lpUrl ?? null) : null };
+        return { ...rest, contracted: isContracted, allowed, openUrl: allowed ? ((deps.sso ?? []).find((x) => x.id === a.id)?.startUrl ?? appUrl ?? null) : !isContracted ? (lpUrl ?? null) : null };
       }),
     });
+  });
+  // --- シングルサインオン(OS がログインを担い、契約中・権限ありのアプリへ ID・パスワードなしで入れる) ---
+  // 流れ(アプリ起点): アプリが state と PKCE を作る → /sso/authorize → OS にログイン済みなら自動で戻る → アプリが /sso/token で本人情報を受け取る。
+  // 認可コードは 60 秒・1 回限り・戻り先と PKCE に束縛。アプリはサーバー間(クライアント認証)で受け取るため、ブラウザには本人情報が渡らない。
+  const ssoApp = (id: unknown) => (deps.sso ?? []).find((x) => x.id === id);
+  app.get('/sso/authorize', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const q = req.query;
+    const client = ssoApp(q.client_id);
+    // クライアントと戻り先が確認できるまでは、戻り先へリダイレクトしない(オープンリダイレクト対策)
+    if (!client || typeof q.redirect_uri !== 'string' || !client.redirectUris.includes(q.redirect_uri)) return void res.status(400).type('html').send(page('エラー', '<p>要求が正しくありません。</p>'));
+    const back = (params: Record<string, string>) => {
+      const u = new URL(client.redirectUris.find((r) => r === q.redirect_uri)!);
+      for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+      if (typeof q.state === 'string') u.searchParams.set('state', q.state);
+      return u.href;
+    };
+    if (q.response_type !== 'code' || q.code_challenge_method !== 'S256' || typeof q.code_challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(q.code_challenge) || typeof q.state !== 'string' || q.state.length < 8 || q.state.length > 200) return void res.redirect(302, back({ error: 'invalid_request' }));
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.redirect(302, deps.identity.loginUrl(req.originalUrl));
+    const tenant = await deps.repo.getTenant(user.tenantId);
+    const allowed = tenant?.status === 'active' && (tenant.contractedApps ?? []).includes(client.id) && (!user.appAccess || user.appAccess.includes(client.id));
+    if (!allowed) {
+      audit({ event: 'sso_denied', user_id: user.id, tenant_id: user.tenantId, app: client.id });
+      return void res.redirect(302, back({ error: 'access_denied' }));
+    }
+    const code = randomBytes(32).toString('base64url');
+    const provider = (await deps.identity.sessionProvider?.(req)) ?? null;
+    await deps.repo.putOAuth('ssocode', createHash('sha256').update(code).digest('hex'), { userId: user.id, clientId: client.id, redirectUri: q.redirect_uri, challenge: q.code_challenge, provider, expiresAt: Date.now() + 60_000 }, Date.now() + 60_000);
+    audit({ event: 'sso_code_issued', user_id: user.id, tenant_id: user.tenantId, app: client.id });
+    res.redirect(302, back({ code }));
+  });
+  app.post('/sso/token', express.urlencoded({ extended: false }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const m = /^Basic (.+)$/.exec(String(req.headers.authorization ?? ''));
+    const [id, sec] = m ? Buffer.from(m[1]!, 'base64').toString('utf8').split(/:(.*)/s) : [];
+    const client = ssoApp(id);
+    const given = createHash('sha256').update(sec ?? '').digest();
+    const want = Buffer.from(client?.secretSha256 ?? '0'.repeat(64), 'hex');
+    if (!client || want.length !== given.length || !timingSafeEqual(given, want)) return void res.status(401).json({ error: 'invalid_client' });
+    const b = req.body ?? {};
+    const rec = typeof b.code === 'string' ? await deps.repo.takeOAuth<{ userId: string; clientId: string; redirectUri: string; challenge: string; provider: string | null; expiresAt: number }>('ssocode', createHash('sha256').update(b.code).digest('hex')) : null; // 1 回限り
+    const verifier = typeof b.code_verifier === 'string' ? b.code_verifier : '';
+    const okPkce = rec && createHash('sha256').update(verifier).digest('base64url') === rec.challenge;
+    if (!rec || rec.expiresAt < Date.now() || rec.clientId !== client.id || rec.redirectUri !== b.redirect_uri || !okPkce) return void res.status(400).json({ error: 'invalid_grant' });
+    const user = await deps.repo.getUser(rec.userId);
+    const tenant = user ? await deps.repo.getTenant(user.tenantId) : null;
+    // 発行後に契約・権限・状態が変わっていたら渡さない
+    if (!user || user.status !== 'active' || !tenant || tenant.status !== 'active' || !(tenant.contractedApps ?? []).includes(client.id) || (user.appAccess && !user.appAccess.includes(client.id))) return void res.status(400).json({ error: 'invalid_grant' });
+    // メールを『確認済み』として渡してよいのは、Google ログイン(Google が確認)か、運営者が確認した会社ドメインのときだけ。
+    // それ以外では、管理者が他人のメールアドレスでアカウントを発行して、アプリ側の既存アカウントを乗っ取れてしまうため。
+    const domain = user.email.split('@')[1]?.toLowerCase() ?? '';
+    const verified = rec.provider === 'google' || (tenant.verifiedDomains ?? []).map((x) => x.toLowerCase()).includes(domain);
+    audit({ event: 'sso_token_issued', user_id: user.id, tenant_id: user.tenantId, app: client.id, email_verified: verified });
+    res.json({ sub: user.id, email: user.email, email_verified: verified, tenant_id: user.tenantId, tenant_name: tenant.name, role: user.role });
+  });
+
+  // --- セキュリティ設定(スマホ・全端末ログアウト) ---
+  app.get('/api/workspace/security', async (req, res) => {
+    const user = await adminOf(req, res, true);
+    if (!user) return;
+    const t = await deps.repo.getTenant(user.tenantId);
+    res.json({ mobilePolicy: t?.mobilePolicy ?? 'restrict' });
+  });
+  app.post('/api/workspace/security', express.json(), async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const p = req.body?.mobilePolicy;
+    if (!['allow', 'restrict', 'block'].includes(p)) return void res.status(400).json({ error: 'INVALID' });
+    const t = await deps.repo.getTenant(user.tenantId);
+    if (!t) return void res.status(404).json({ error: 'not_found' });
+    await deps.repo.putTenant({ ...t, mobilePolicy: p });
+    audit({ event: 'mobile_policy_changed', user_id: user.id, tenant_id: user.tenantId, mobile_policy: p });
+    res.json({ status: 'ok' });
+  });
+  // 全端末ログアウト: 自分自身は誰でも、他のメンバーは owner/admin が行える(以降に作られたセッションだけ有効)
+  app.post('/api/members/:id/signout', async (req, res) => {
+    const user = await userOf(req, res, true);
+    if (!user) return;
+    const target = String(req.params.id) === 'me' ? user : await deps.repo.getUser(String(req.params.id));
+    if (!target || target.tenantId !== user.tenantId || (target.id !== user.id && !isAdmin(user))) return void res.status(404).json({ error: 'not_found' });
+    await deps.repo.putUser({ ...target, sessionsValidFrom: new Date().toISOString() });
+    for (const g of await deps.repo.listGrants(target.id)) await deps.provider.revokeGrant(g.id); // AI の接続も止める
+    audit({ event: 'signout_all', user_id: user.id, tenant_id: user.tenantId, target_user_id: target.id });
+    res.json({ status: 'ok' });
   });
   // --- メンバーと権限(owner / admin のみ。自分のテナントだけ) ---
   app.get('/api/members', async (req, res) => {
@@ -313,21 +430,25 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   // 領域に結び付けたフォルダ配下は、restricted のとき owner/admin と許可されたメンバーだけが見える。
   // 制限は保存先(ストレージ)の層で効かせる: 画面・検索・MCP(AI)のどの経路でも、見えない領域は『存在しない』ものとして扱う。
   const isAdmin = (u: User) => u.role === 'owner' || u.role === 'admin';
-  const areaView = async (user: User) => {
+  const isMobile = (req?: express.Request): boolean => Boolean(req) && (req!.headers['sec-ch-ua-mobile'] === '?1' || /Mobi|Android|iPhone|iPad|iPod/i.test(String(req!.headers['user-agent'] ?? '')));
+  /** 携帯端末からのとき、会社の設定が『制限』(既定)なら、制限中の領域はオーナー・管理者にも見せない(Google のコンテキストアウェアアクセスに倣う) */
+  const mobileRestricted = async (user: User, req?: express.Request): Promise<boolean> => isMobile(req) && ((await deps.repo.getTenant(user.tenantId))?.mobilePolicy ?? 'restrict') === 'restrict';
+  const areaView = async (user: User, req?: express.Request) => {
+    const mobileLimit = await mobileRestricted(user, req);
     const acls = new Map((await deps.repo.listAreaAcls(user.tenantId)).map((a) => [a.areaId, a]));
     const info = AREA_CATALOG.map((c) => {
       const acl = acls.get(c.id);
       const restricted = acl ? acl.restricted : c.sensitive;
-      const canView = !restricted || isAdmin(user) || (acl?.allowedUserIds ?? []).includes(user.id);
+      const canView = !restricted || (!mobileLimit && (isAdmin(user) || (acl?.allowedUserIds ?? []).includes(user.id)));
       return { catalog: c, acl, restricted, canView };
     });
     const hiddenFolders = info.filter((i) => !i.canView && i.acl?.folderId).map((i) => i.acl!.folderId!);
     return { info, hiddenFolders, canViewArea: (id?: string) => !id || (info.find((i) => i.catalog.id === id)?.canView ?? false) };
   };
   /** そのユーザーが見てよい範囲のストレージ。制限が必要なのに対応していない保存先では、安全側に倒して使わせない */
-  const storageFor = async (user: User, binding: DriveBinding, rootOverride?: string): Promise<WritableStorage> => {
+  const storageFor = async (user: User, binding: DriveBinding, rootOverride?: string, req?: express.Request): Promise<WritableStorage> => {
     const base = await deps.resolveStorage(rootOverride ? { ...binding, rootFolderId: rootOverride } : binding);
-    const { hiddenFolders } = await areaView(user);
+    const { hiddenFolders } = await areaView(user, req);
     if (hiddenFolders.length === 0) return base;
     if (!base.withHidden) throw new Error('この保存先は領域ごとの閲覧制限に対応していません');
     return base.withHidden(hiddenFolders);
@@ -386,7 +507,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   app.get('/api/tasks', async (req, res) => {
     const user = await userOf(req, res);
     if (!user) return;
-    const view = await areaView(user);
+    const view = await areaView(user, req);
     const all = req.query.scope === 'all' && isAdmin(user);
     const items = (await deps.repo.listTasks(user.tenantId)).filter((t) => (all || t.assigneeId === user.id || t.createdBy === user.id) && view.canViewArea(t.areaId));
     items.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
@@ -403,7 +524,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     if (!(await memberOf(user.tenantId, assigneeId))) return void res.status(400).json({ error: 'INVALID_MEMBER' });
     const areaId = b.areaId ? String(b.areaId) : undefined;
     if (areaId && !AREA_CATALOG.some((a) => a.id === areaId)) return void res.status(400).json({ error: 'INVALID' });
-    if (!(await areaView(user)).canViewArea(areaId)) return void res.status(403).json({ error: 'forbidden' });
+    if (!(await areaView(user, req)).canViewArea(areaId)) return void res.status(403).json({ error: 'forbidden' });
     const task = { id: newId('task'), tenantId: user.tenantId, title, notes: text(b.notes, 2000) || undefined, assigneeId, createdBy: user.id, dueDate: b.dueDate || undefined, status: 'open' as const, areaId, createdAt: new Date().toISOString() };
     await deps.repo.putTask(task);
     audit({ event: 'task_created', user_id: user.id, tenant_id: user.tenantId, task_id: task.id });
@@ -414,7 +535,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     if (!user) return;
     const t = await deps.repo.getTask(user.tenantId, String(req.params.id));
     const involved = t && (t.assigneeId === user.id || t.createdBy === user.id || isAdmin(user));
-    if (!t || !involved || !(await areaView(user)).canViewArea(t.areaId)) return void res.status(404).json({ error: 'not_found' });
+    if (!t || !involved || !(await areaView(user, req)).canViewArea(t.areaId)) return void res.status(404).json({ error: 'not_found' });
     const b = req.body ?? {};
     const next = { ...t };
     if (b.status !== undefined) {
@@ -443,7 +564,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const user = await userOf(req, res, true);
     if (!user) return;
     const t = await deps.repo.getTask(user.tenantId, String(req.params.id));
-    if (!t || (t.createdBy !== user.id && !isAdmin(user)) || !(await areaView(user)).canViewArea(t.areaId)) return void res.status(404).json({ error: 'not_found' });
+    if (!t || (t.createdBy !== user.id && !isAdmin(user)) || !(await areaView(user, req)).canViewArea(t.areaId)) return void res.status(404).json({ error: 'not_found' });
     await deps.repo.deleteTask(user.tenantId, t.id);
     audit({ event: 'task_deleted', user_id: user.id, tenant_id: user.tenantId, task_id: t.id });
     res.json({ status: 'deleted' });
@@ -453,7 +574,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     if (!user) return;
     const from = validDate(req.query.from) ? req.query.from : '0000-01-01';
     const to = validDate(req.query.to) ? req.query.to : '9999-12-31';
-    const view = await areaView(user);
+    const view = await areaView(user, req);
     const items = (await deps.repo.listEvents(user.tenantId)).filter((e) => e.date >= from && e.date <= to && (e.scope === 'company' || e.createdBy === user.id) && view.canViewArea(e.areaId));
     items.sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''));
     res.json({ events: items });
@@ -470,7 +591,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const scope = b.scope === 'private' ? 'private' : 'company';
     const areaId = b.areaId ? String(b.areaId) : undefined;
     if (areaId && !AREA_CATALOG.some((a) => a.id === areaId)) return void res.status(400).json({ error: 'INVALID' });
-    if (!(await areaView(user)).canViewArea(areaId)) return void res.status(403).json({ error: 'forbidden' });
+    if (!(await areaView(user, req)).canViewArea(areaId)) return void res.status(403).json({ error: 'forbidden' });
     const event = { id: newId('evt'), tenantId: user.tenantId, title, date: b.date, startTime, endTime, notes: text(b.notes, 2000) || undefined, createdBy: user.id, scope: scope as 'company' | 'private', areaId };
     await deps.repo.putEvent(event);
     audit({ event: 'event_created', user_id: user.id, tenant_id: user.tenantId, event_id: event.id });
@@ -480,7 +601,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const user = await userOf(req, res, true);
     if (!user) return;
     const e = await deps.repo.getEvent(user.tenantId, String(req.params.id));
-    if (!e || (e.createdBy !== user.id && !isAdmin(user)) || (e.scope === 'private' && e.createdBy !== user.id) || !(await areaView(user)).canViewArea(e.areaId)) return void res.status(404).json({ error: 'not_found' });
+    if (!e || (e.createdBy !== user.id && !isAdmin(user)) || (e.scope === 'private' && e.createdBy !== user.id) || !(await areaView(user, req)).canViewArea(e.areaId)) return void res.status(404).json({ error: 'not_found' });
     await deps.repo.deleteEvent(user.tenantId, e.id);
     audit({ event: 'event_deleted', user_id: user.id, tenant_id: user.tenantId, event_id: e.id });
     res.json({ status: 'deleted' });
@@ -495,13 +616,13 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const areaId = typeof req.query.area === 'string' ? req.query.area : undefined;
     let root: string | undefined;
     if (areaId) {
-      const v = await areaView(user);
+      const v = await areaView(user, req);
       const a = v.info.find((i) => i.catalog.id === areaId);
       if (!a) return void res.status(404).json({ error: 'not_found' });
       if (!a.canView) return void res.status(403).json({ error: 'forbidden' });
       root = a.acl?.folderId;
     }
-    return { user, storage: await storageFor(user, binding, root) };
+    return { user, storage: await storageFor(user, binding, root, req) };
   };
   app.get('/api/documents/search', async (req, res) => {
     const ctx = await docUser(req, res);
@@ -544,7 +665,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   app.get('/api/areas', async (req, res) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
-    const v = await areaView(user);
+    const v = await areaView(user, req);
     const admin = isAdmin(user);
     res.json({
       areas: v.info.map((i) => ({
@@ -608,7 +729,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     try {
       const binding = await resolveBinding(deps.repo, user.id, user.tenantId);
       if (!binding) return void res.status(409).json({ error: 'drive_not_connected' });
-      const a = await approveArtifact({ repo: deps.repo, storage: await storageFor(user, binding), user }, String(req.params.id));
+      const a = await approveArtifact({ repo: deps.repo, storage: await storageFor(user, binding, undefined, req), user }, String(req.params.id));
       audit({ event: 'artifact_approved', user_id: user.id, tenant_id: user.tenantId, artifact_id: a.artifactId });
       res.json({ status: 'approved', state: a.state, approvedVersion: a.approvedVersion });
     } catch (e) {

@@ -243,6 +243,7 @@ import {
 import { requireAuth, type AuthedRequest } from './middleware/auth';
 import { EffectBlockedError, readEffectConfig } from './config/effects';
 import { mediaManageRouter, mediaServeRouter } from './routes/media';
+import { createShigotokuSsoRouter } from './routes/shigotokuSso';
 import { requireAdmin, isAdminUid } from './middleware/admin';
 import {
   setupAccount,
@@ -299,6 +300,7 @@ api.use('/v1/sns-rules', snsRulesRouter);
 api.use(oauthRouter);
 api.use('/media', mediaServeRouter);
 api.use('/v1/media', mediaManageRouter);
+api.use('/v1/sso', createShigotokuSsoRouter()); // Shigotoku OS からの SSO(環境変数が揃うまで 404。既存のログインは変更しない)
 
 api.get('/health', (_req, res) => {
   const effects = readEffectConfig();

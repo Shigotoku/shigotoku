@@ -73,3 +73,9 @@ OS 側は実装・試験済み(アプリ宛てトークン + `/oauth/introspect`
 ## 次のアクション
 1. 責任者: GCP 上限緩和の確認、本書「未実施」の承認判断(ChatGPT 接続用の公開手段、契約確認)。
 2. 開発: ADR-OS-0021(アプリ・コネクタ)の承認後、バジットでスパイク。Google ログイン実装(本番手前まで)。GCP 側の整備は ChatGPT 側で並行して進める。
+
+## ログイン・SSO・スマホ(2026-12-04)
+- **実装済み(模擬 IdP でテスト済み)**: Google / Microsoft の OIDC ログイン(コード+PKCE+state+nonce、`email_verified`・`hd`・Microsoft は `tid` 固定で nOAuth 対策)、発行済みアカウントのみ、サーバー側セッション、全端末ログアウト。OS を IdP とする SSO(`/sso/authorize`・`/sso/token`、コード 60 秒・1 回限り)。スマホ制限(許可/制限/ブロック。標準は制限)。設定画面にセキュリティ欄。
+- **バジット側 SSO**: `buzzit/api/src/routes/shigotokuSso.ts` と `/sso/complete` 画面。`SHIGOTOKU_SSO_*` が揃うまで 404。OS への通信は `effectFetch`(`shigotoku.sso.token`、`BUZZIT_EXTERNAL_READ_ENABLED` が必要)。
+- **UI**: ランウィズの配色(サイドバーは黒、選択はオレンジ)。背景は従来のまま。
+- **未実施・制約**: 実際の Google / Microsoft 接続には GCP 側のクライアント ID とシークレット(環境変数。Git に入れない)が必要。UA による端末判定は偽装可能で、iPadOS Safari は検出できない。バジット側はメール連携の安全のため OS の `email_verified` が必須(Microsoft のみの会社は `verifiedDomains` の登録が必要)。テナントの `allowedDomains`・`microsoftTenantId`・`verifiedDomains`・SSO アプリのシークレットは運営管理(管理画面は未実装)。他 7 アプリの SSO は未着手。本番デプロイ・GCP 変更は未実施。

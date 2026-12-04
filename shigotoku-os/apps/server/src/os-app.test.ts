@@ -1246,3 +1246,216 @@ describe('GA4 の計測(本番の OS 画面のみ・同意制)', () => {
     }
   });
 });
+describe('組織アカウントでのログイン(Google / Microsoft の OIDC。模擬 IdP)', async () => {
+  const { SignJWT, generateKeyPair } = await import('jose');
+  const { SessionIdentityProvider } = await import('./login.ts');
+  const kp = await generateKeyPair('RS256');
+  const GID = 'google-client';
+  const MID = 'ms-client';
+  let b2: string;
+  let s2: Server;
+  let nowMs: number;
+  let claimsFor: Record<string, Record<string, unknown>>;
+  const sign = (claims: Record<string, unknown>, aud: string, over: { exp?: number } = {}) =>
+    new SignJWT(claims).setProtectedHeader({ alg: 'RS256' }).setAudience(aud).setIssuedAt().setExpirationTime(over.exp ?? Math.floor(Date.now() / 1000) + 600).sign(kp.privateKey);
+  const idp = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const u = String(url);
+    const body = new URLSearchParams(String(init?.body ?? ''));
+    const provider = u.includes('google') ? 'google' : 'microsoft';
+    const c = claimsFor[body.get('code') ?? ''];
+    if (!c) return new Response('{}', { status: 400 });
+    if (body.get('code_verifier') === null) return new Response('{}', { status: 400 }); // PKCE が付いていること
+    return new Response(JSON.stringify({ id_token: await sign(provider === 'google' ? { iss: 'https://accounts.google.com', ...c } : c, provider === 'google' ? GID : MID) }), { status: 200 });
+  };
+  beforeEach(async () => {
+    nowMs = Date.now();
+    claimsFor = {};
+    repo.tenants.set('t1', { id: 't1', name: '会社1', status: 'active', monthlyOpLimit: 1000, contractedApps: ['buzzit'], microsoftTenantId: '11111111-1111-1111-1111-111111111111', allowedDomains: ['t1.example'], verifiedDomains: ['t1.example'] });
+    const probe = await listen((await import('express')).default(), 0);
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise((r) => probe.close(r));
+    b2 = `http://localhost:${port}`;
+    const p2 = new ShigotokuOAuthProvider({ repo, resource: new URL(`${b2}/mcp`), consentUrl: new URL(`${b2}/oauth/consent`) });
+    s2 = await listen(
+      createOsApp({
+        repo, provider: p2, identity: new SessionIdentityProvider(repo), resolveStorage: async (b) => new ScopedStorage(drive, { rootId: b.rootFolderId }), storageProvider: 'memory', issuerUrl: new URL(b2), mcpUrl: new URL(`${b2}/mcp`), audit: (e) => audits.push(e),
+        login: { google: { clientId: GID, clientSecret: 's' }, microsoft: { clientId: MID, clientSecret: 's' }, baseUrl: new URL(b2), secureCookie: false, fetchImpl: idp as typeof globalThis.fetch, keyFor: () => async () => kp.publicKey },
+        sso: [{ id: 'buzzit', secretSha256: createHash('sha256').update('sso-secret').digest('hex'), redirectUris: ['https://app.buzzit.example/cb'], startUrl: 'https://app.buzzit.example/sso/start' }],
+      }),
+      port,
+    );
+  });
+  afterEach(async () => {
+    await new Promise((r) => s2.close(r));
+  });
+  /** ログインを最後まで行い、セッション Cookie を返す(失敗時は null) */
+  async function login(provider: 'google' | 'microsoft', claims: Record<string, unknown>): Promise<string | null> {
+    const start = await fetch(`${b2}/login/${provider}?next=/app`, { redirect: 'manual' });
+    expect(start.status).toBe(302);
+    const loc = new URL(start.headers.get('location')!);
+    expect(loc.searchParams.get('code_challenge_method')).toBe('S256');
+    const state = loc.searchParams.get('state')!;
+    const nonce = loc.searchParams.get('nonce')!;
+    const code = `c-${randomBytes(6).toString('hex')}`;
+    claimsFor[code] = { nonce, ...claims };
+    const cb = await fetch(`${b2}/login/${provider}/callback?code=${code}&state=${state}`, { redirect: 'manual' });
+    const sc = cb.headers.get('set-cookie');
+    if (!sc) return null;
+    expect(cb.headers.get('location')).toBe('/app');
+    return sc.split(';')[0]!;
+  }
+  const G = (email: string, extra: Record<string, unknown> = {}) => ({ email, email_verified: true, hd: 't1.example', ...extra });
+
+  it('Google: 発行済みのアカウントだけ入れる。Cookie は HttpOnly。ログイン後に /app が開く', async () => {
+    const ck = await login('google', G('u1@t1.example'));
+    expect(ck).toBeTruthy();
+    const me = await fetch(`${b2}/api/me`, { headers: { cookie: ck! } });
+    expect((await me.json()).email).toBe('u1@t1.example');
+    expect((await fetch(`${b2}/api/me`)).status).toBe(401);
+    const start = await fetch(`${b2}/login/google`, { redirect: 'manual' });
+    expect(start.status).toBe(302);
+    const cb = await fetch(`${b2}/login/google/callback?code=x&state=${new URL(start.headers.get('location')!).searchParams.get('state')}`, { redirect: 'manual' });
+    expect(cb.headers.get('set-cookie')).toBeNull(); // 偽のコードでは入れない
+    const full = await fetch(`${b2}/login/google?next=/app`, { redirect: 'manual' });
+    expect(full.headers.get('location')).toContain('accounts.google.com');
+  });
+  it('Google: 未発行・メール未確認・別の組織ドメイン・削除済みは入れない(理由は画面に出さない)', async () => {
+    expect(await login('google', G('stranger@t1.example'))).toBeNull(); // 未発行
+    expect(await login('google', G('u1@t1.example', { email_verified: false }))).toBeNull();
+    expect(await login('google', G('u1@t1.example', { hd: 'evil.example' }))).toBeNull();
+    expect(await login('google', { email: 'u1@t1.example', email_verified: true })).toBeNull(); // hd なし(個人の Google アカウント)
+    repo.users.set('u3', { ...repo.users.get('u3')!, status: 'removed' });
+    expect(await login('google', G('u3@t1.example'))).toBeNull();
+    expect(audits.filter((a) => a.event === 'login_failed').map((a) => a.reason)).toEqual(['no_account', 'email_unverified', 'domain_not_allowed', 'domain_not_allowed', 'no_account']);
+    const page = await (await fetch(`${b2}/login?error=1`)).text();
+    expect(page).not.toContain('domain_not_allowed');
+  });
+  it('Microsoft: 顧客の Entra テナント ID と発行元が一致するときだけ。他のテナントが同じメールを名乗っても入れない(nOAuth 対策)', async () => {
+    const TID = '11111111-1111-1111-1111-111111111111';
+    const ok = await login('microsoft', { email: 'u1@t1.example', tid: TID, iss: `https://login.microsoftonline.com/${TID}/v2.0` });
+    expect(ok).toBeTruthy();
+    const evil = '22222222-2222-2222-2222-222222222222';
+    expect(await login('microsoft', { email: 'u1@t1.example', tid: evil, iss: `https://login.microsoftonline.com/${evil}/v2.0` })).toBeNull();
+    expect(await login('microsoft', { email: 'u1@t1.example', tid: TID, iss: `https://login.microsoftonline.com/${evil}/v2.0` })).toBeNull();
+    repo.tenants.set('t1', { ...repo.tenants.get('t1')!, microsoftTenantId: undefined });
+    expect(await login('microsoft', { email: 'u1@t1.example', tid: TID, iss: `https://login.microsoftonline.com/${TID}/v2.0` })).toBeNull(); // 設定がなければ使えない
+  });
+  it('state は 1 回限り。nonce が違う ID トークン・期限切れ・宛先違いは拒否。戻り先は自サイトのみ', async () => {
+    const s = await fetch(`${b2}/login/google?next=/app`, { redirect: 'manual' });
+    const state = new URL(s.headers.get('location')!).searchParams.get('state')!;
+    claimsFor['cc'] = { nonce: 'WRONG', ...G('u1@t1.example') };
+    const bad = await fetch(`${b2}/login/google/callback?code=cc&state=${state}`, { redirect: 'manual' });
+    expect(bad.headers.get('set-cookie')).toBeNull();
+    const again = await fetch(`${b2}/login/google/callback?code=cc&state=${state}`, { redirect: 'manual' });
+    expect(again.headers.get('location')).toContain('/login?error');
+    const s2r = await fetch(`${b2}/login/google?next=${encodeURIComponent('https://evil.example/x')}`, { redirect: 'manual' });
+    const st = new URL(s2r.headers.get('location')!).searchParams;
+    claimsFor['dd'] = { nonce: st.get('nonce'), ...G('u1@t1.example') };
+    const cb = await fetch(`${b2}/login/google/callback?code=dd&state=${st.get('state')}`, { redirect: 'manual' });
+    expect(cb.headers.get('location')).toBe('/app'); // 外部 URL へは飛ばない
+  });
+  it('全端末ログアウトで既存のセッションが無効になる。ログアウトで Cookie が消える', async () => {
+    const ck = (await login('google', G('u1@t1.example')))!;
+    const ck3 = (await login('google', G('u3@t1.example')))!;
+    expect((await fetch(`${b2}/api/me`, { headers: { cookie: ck } })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await fetch(`${b2}/api/members/u1/signout`, { method: 'POST', headers: { cookie: ck3, 'x-requested-with': 'shigotoku' } })).status).toBe(404); // member は他人を止められない
+    expect((await fetch(`${b2}/api/members/me/signout`, { method: 'POST', headers: { cookie: ck3 } })).status).toBe(403); // CSRF
+    expect((await fetch(`${b2}/api/members/me/signout`, { method: 'POST', headers: { cookie: ck3, 'x-requested-with': 'shigotoku' } })).status).toBe(200);
+    expect((await fetch(`${b2}/api/me`, { headers: { cookie: ck3 } })).status).toBe(401);
+    expect((await fetch(`${b2}/api/me`, { headers: { cookie: ck } })).status).toBe(200); // 他の人は影響を受けない
+    expect((await fetch(`${b2}/api/members/u3/signout`, { method: 'POST', headers: { cookie: ck, 'x-requested-with': 'shigotoku' } })).status).toBe(200); // 管理者は他のメンバーを止められる
+    await fetch(`${b2}/logout`, { method: 'POST', headers: { cookie: ck, 'x-requested-with': 'shigotoku' } });
+    expect((await fetch(`${b2}/api/me`, { headers: { cookie: ck } })).status).toBe(401);
+  });
+
+  // ---- シングルサインオン ----
+  const verifier = b64(randomBytes(32));
+  const challenge = b64(createHash('sha256').update(verifier).digest());
+  const authz = (ck: string | null, over: Record<string, string> = {}) => {
+    const q = new URLSearchParams({ client_id: 'buzzit', redirect_uri: 'https://app.buzzit.example/cb', response_type: 'code', state: 'state-123456', code_challenge: challenge, code_challenge_method: 'S256', ...over });
+    return fetch(`${b2}/sso/authorize?${q}`, { redirect: 'manual', headers: ck ? { cookie: ck } : {} });
+  };
+  const exchange = (code: string, over: { secret?: string; verifier?: string; redirect?: string } = {}) =>
+    fetch(`${b2}/sso/token`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`buzzit:${over.secret ?? 'sso-secret'}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, code_verifier: over.verifier ?? verifier, redirect_uri: over.redirect ?? 'https://app.buzzit.example/cb' }) });
+  it('SSO: ログイン済みなら自動で戻り、アプリがコードを本人情報に交換できる。コードは 1 回限り', async () => {
+    const ck = (await login('google', G('u1@t1.example')))!;
+    const r = await authz(ck);
+    expect(r.status).toBe(302);
+    const back = new URL(r.headers.get('location')!);
+    expect(back.origin + back.pathname).toBe('https://app.buzzit.example/cb');
+    expect(back.searchParams.get('state')).toBe('state-123456');
+    const code = back.searchParams.get('code')!;
+    const t = await exchange(code);
+    expect(await t.json()).toMatchObject({ sub: 'u1', email: 'u1@t1.example', email_verified: true, tenant_id: 't1' });
+    expect((await exchange(code)).status).toBe(400); // 2 回目は不可
+    const apps = await (await fetch(`${b2}/api/apps`, { headers: { cookie: ck } })).json();
+    expect(apps.apps.find((a: any) => a.id === 'buzzit').openUrl).toBe('https://app.buzzit.example/sso/start'); // タイルは SSO の開始へ
+  });
+  it('SSO: 未ログインは OS のログインへ。未契約・権限なし・不正な戻り先・PKCE 違い・クライアント認証の誤りは拒否', async () => {
+    expect((await authz(null)).headers.get('location')).toContain('/login?next=');
+    const ck = (await login('google', G('u1@t1.example')))!;
+    const bad = await authz(ck, { redirect_uri: 'https://evil.example/cb' });
+    expect(bad.status).toBe(400); // 戻り先へは飛ばさない
+    expect((await authz(ck, { client_id: 'nope' })).status).toBe(400);
+    expect((await authz(ck, { code_challenge_method: 'plain' })).headers.get('location')).toContain('error=invalid_request');
+    const code = new URL((await authz(ck)).headers.get('location')!).searchParams.get('code')!;
+    expect((await exchange(code, { secret: 'wrong' })).status).toBe(401);
+    expect((await exchange(code, { verifier: 'x'.repeat(43) })).status).toBe(400);
+    const code2 = new URL((await authz(ck)).headers.get('location')!).searchParams.get('code')!;
+    expect((await exchange(code2, { redirect: 'https://app.buzzit.example/other' })).status).toBe(400);
+    repo.users.set('u1', { ...repo.users.get('u1')!, appAccess: ['clipit'] });
+    expect((await authz(ck)).headers.get('location')).toContain('error=access_denied'); // 権限なし
+    repo.users.set('u1', { ...repo.users.get('u1')!, appAccess: undefined });
+    repo.tenants.set('t1', { ...repo.tenants.get('t1')!, contractedApps: [] });
+    expect((await authz(ck)).headers.get('location')).toContain('error=access_denied'); // 未契約
+  });
+  it('SSO: コード発行後に権限が外れたら本人情報を渡さない。Microsoft ログインのメールは、運営者が確認したドメインのときだけ「確認済み」', async () => {
+    const ck = (await login('google', G('u1@t1.example')))!;
+    const code = new URL((await authz(ck)).headers.get('location')!).searchParams.get('code')!;
+    repo.users.set('u1', { ...repo.users.get('u1')!, appAccess: [] });
+    expect((await exchange(code)).status).toBe(400);
+    repo.users.set('u1', { ...repo.users.get('u1')!, appAccess: undefined });
+    const TID = '11111111-1111-1111-1111-111111111111';
+    const ms = (await login('microsoft', { email: 'u1@t1.example', tid: TID, iss: `https://login.microsoftonline.com/${TID}/v2.0` }))!;
+    const c1 = new URL((await authz(ms)).headers.get('location')!).searchParams.get('code')!;
+    expect((await (await exchange(c1)).json()).email_verified).toBe(true); // t1.example は確認済みドメイン
+    repo.tenants.set('t1', { ...repo.tenants.get('t1')!, verifiedDomains: [] });
+    const c2 = new URL((await authz(ms)).headers.get('location')!).searchParams.get('code')!;
+    expect((await (await exchange(c2)).json()).email_verified).toBe(false); // 未確認ドメインの Microsoft ログインは確認済みにしない
+  });
+});
+
+describe('スマホの扱い(会社の設定。既定は制限)', () => {
+  const MOBILE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
+  const H = (u: string, mobile = false) => ({ cookie: `sgk_dev_user=${u}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json', ...(mobile ? { 'user-agent': MOBILE } : {}) });
+  beforeEach(async () => {
+    drive = new MemoryDriveClient(structuredClone([...nodes, { id: 'F_labor', name: '労務', mimeType: FOLDER, parents: ['R1'] }, { id: 'pay1', name: '給与明細', mimeType: 'text/markdown', parents: ['F_labor'], content: '# 給与' }, { id: 'F_sales', name: '営業', mimeType: FOLDER, parents: ['R1'] }, { id: 'p1', name: '提案書', mimeType: 'text/markdown', parents: ['F_sales'], content: '# 提案' }]));
+    await fetch(`${base}/api/areas/labor/settings`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ folderId: 'F_labor', restricted: true, allowedUserIds: [] }) });
+  });
+  const ids = async (u: string, q: string, mobile: boolean) => ((await (await fetch(`${base}/api/documents/search?q=${encodeURIComponent(q)}`, { headers: H(u, mobile) })).json()) as { results: Array<{ id: string }> }).results.map((r) => r.id);
+  it('既定(制限): スマホでは制限中の領域がオーナーにも見えない。パソコンでは見える。タスク・承認・制限のない領域は使える', async () => {
+    expect(await ids('u1', '給与明細', false)).toContain('pay1');
+    expect(await ids('u1', '給与明細', true)).toEqual([]);
+    expect((await fetch(`${base}/api/documents/pay1`, { headers: H('u1', true) })).status).toBe(404);
+    expect(await ids('u1', '提案書', true)).toContain('p1');
+    const areas = (await (await fetch(`${base}/api/areas`, { headers: H('u1', true) })).json()).areas;
+    expect(areas.find((a: any) => a.id === 'labor').canView).toBe(false);
+    expect((await fetch(`${base}/api/tasks`, { method: 'POST', headers: H('u1', true), body: JSON.stringify({ title: 'スマホから' }) })).status).toBe(201);
+    expect((await fetch(`${base}/api/me`, { headers: H('u1', true) })).status).toBe(200);
+    expect((await fetch(`${base}/api/tasks`, { method: 'POST', headers: H('u1', true), body: JSON.stringify({ title: 'x', areaId: 'labor' }) })).status).toBe(403);
+  });
+  it('設定: allow は制限なし、block は画面も API も使えない。設定を変えられるのは owner/admin だけ', async () => {
+    expect((await fetch(`${base}/api/workspace/security`, { method: 'POST', headers: H('u3'), body: JSON.stringify({ mobilePolicy: 'allow' }) })).status).toBe(403);
+    expect((await fetch(`${base}/api/workspace/security`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ mobilePolicy: 'bad' }) })).status).toBe(400);
+    expect((await fetch(`${base}/api/workspace/security`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ mobilePolicy: 'allow' }) })).status).toBe(200);
+    expect(await ids('u1', '給与明細', true)).toContain('pay1');
+    await fetch(`${base}/api/workspace/security`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ mobilePolicy: 'block' }) });
+    expect((await fetch(`${base}/api/me`, { headers: H('u1', true) })).status).toBe(403);
+    const page = await fetch(`${base}/app`, { headers: { cookie: 'sgk_dev_user=u1', 'user-agent': MOBILE } });
+    expect(page.status).toBe(403);
+    expect((await fetch(`${base}/api/me`, { headers: H('u1', false) })).status).toBe(200); // パソコンは使える
+    expect((await fetch(`${base}/api/me`, { headers: { ...H('u1'), 'sec-ch-ua-mobile': '?1' } })).status).toBe(403); // Client Hints でも判定
+    expect((await (await fetch(`${base}/api/workspace/security`, { headers: H('u1') })).json()).mobilePolicy).toBe('block');
+  });
+});

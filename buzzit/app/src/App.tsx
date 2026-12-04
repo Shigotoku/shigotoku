@@ -32,6 +32,7 @@ import AccountSetupGate from './components/AccountSetupGate';
 import AnalyticsTracker from './components/AnalyticsTracker';
 const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
 import OAuthAuthorizePage from './pages/OAuthAuthorizePage';
+import SsoCompletePage from './pages/SsoCompletePage';
 
 function App() {
   return (
@@ -45,6 +46,7 @@ function App() {
             <Suspense fallback={<div className="p-6 text-sm text-neutral-500">読み込み中…</div>}>
 <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/sso/complete" element={<SsoCompletePage />} />
               <Route path="/invite/:token" element={<AcceptInvitePage />} />
               <Route path="/account-invite/:token" element={<AcceptAccountInvitePage />} />
               <Route element={<ProtectedRoute />}>

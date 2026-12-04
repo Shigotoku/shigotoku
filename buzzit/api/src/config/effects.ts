@@ -46,6 +46,7 @@ export const ALLOWED_READ_OPS: ReadonlySet<string> = new Set([
   'url.enrich',
   'asset.font',
   'media.fetch-url',
+  'shigotoku.sso.token',
 ]);
 
 export class EffectBlockedError extends Error {

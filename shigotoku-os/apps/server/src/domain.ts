@@ -33,6 +33,14 @@ export interface Tenant {
   contractedApps?: string[];
   /** 発行できるアカウント数の上限(契約の席数)。未設定は無制限 */
   seatLimit?: number;
+  /** スマホ(携帯端末)からの利用。allow: 制限なし / restrict(既定): 制限中の領域は見えない / block: 使えない */
+  mobilePolicy?: 'allow' | 'restrict' | 'block';
+  /** Google ログインで許可する組織ドメイン(hd)。設定時は、このドメインの Google アカウントだけがログインできる */
+  allowedDomains?: string[];
+  /** Microsoft ログインを許可する顧客の Microsoft Entra テナント ID(GUID)。未設定なら Microsoft ログインは使えない */
+  microsoftTenantId?: string;
+  /** 運営者が確認した、この会社のメールドメイン。Microsoft ログインのメールを、アプリへのシングルサインオンで『確認済み』として渡してよい範囲 */
+  verifiedDomains?: string[];
 }
 
 export interface User {
@@ -43,6 +51,8 @@ export interface User {
   status: 'active' | 'removed';
   /** このアカウントが開けるアプリ(契約中のものに限る)。未設定は契約中のすべて。OS の画面上の権限(アプリ側の権限は別) */
   appAccess?: string[];
+  /** この時刻より前に作られたログインセッションは無効(全端末ログアウト) */
+  sessionsValidFrom?: string;
 }
 
 /** ユーザーごとの Drive 接続(保存先の根)。ログイン時に自動作成される想定(REQ-DRV-009) */
@@ -156,7 +166,7 @@ export interface CalendarEvent {
   areaId?: string;
 }
 /** OAuth の永続状態の種別。クライアント登録・同意中の要求・認可コード・アクセス/リフレッシュトークン(キーはハッシュ) */
-export type OAuthKind = 'client' | 'txn' | 'code' | 'access' | 'refresh';
+export type OAuthKind = 'client' | 'txn' | 'code' | 'access' | 'refresh' | 'login' | 'session' | 'ssocode';
 
 export interface Repository {
   getTenant(id: string): Promise<Tenant | null>;

@@ -25,39 +25,39 @@ export function appHtml(opts: { gaId?: string } = {}): string {
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shigotoku OS</title>
 <style>
-:root{--b50:#eff6ff;--b100:#dbeafe;--b200:#bfdbfe;--b500:#3b82f6;--b600:#2563eb;--b700:#1d4ed8;--v500:#8b5cf6;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--bg:#f8fafc;--ok:#059669;--bad:#dc2626;--warn:#b45309;--r:14px}
+:root{--b50:#fff4ec;--b100:#ffe6d3;--b200:#ffd9a6;--b500:#ffa573;--b600:#f2874f;--b700:#9a4a14;--v500:#f2874f;--dk:#07070b;--ink:#2b1408;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--bg:#f8fafc;--ok:#059669;--bad:#dc2626;--warn:#b45309;--r:14px}
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;font:15px/1.65 Inter,"Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased;word-break:keep-all;line-break:strict;overflow-wrap:break-word}
 .shell{display:grid;grid-template-columns:240px 1fr;grid-template-rows:60px 1fr;min-height:100%}
 header{grid-column:1/3;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 20px;position:sticky;top:0;z-index:5}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--fg);cursor:pointer;white-space:nowrap}
-.logo i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--b500),var(--v500));display:inline-block}
+.logo i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#ffa573,#ffc08a 60%,#ffd9a6);display:inline-block;box-shadow:2px 2px 0 var(--dk)}
 .gsearch{flex:1;max-width:520px;margin-left:12px;display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:0 14px}
 .gsearch input{border:0;background:none;padding:9px 6px;flex:1;font:inherit;outline:none;min-width:0}
 .gsearch:focus-within{border-color:var(--b500);box-shadow:0 0 0 3px var(--b100)}
 .who{margin-left:auto;color:var(--mut);font-size:13px;text-align:right}
-aside{background:#fff;border-right:1px solid var(--line);padding:16px 12px;overflow:auto;position:sticky;top:60px;height:calc(100vh - 60px)}
-.ws{padding:6px 10px 14px;border-bottom:1px solid var(--line);margin-bottom:10px}.ws small{display:block;color:var(--mut);font-size:12px}.ws b{font-size:15px}
-aside h4{margin:14px 10px 4px;font-size:12px;color:var(--mut);font-weight:600;letter-spacing:.04em}
-.nv{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;cursor:pointer;color:#374151;border:0;background:none;width:100%;font:inherit;text-align:left}
-.nv:hover{background:var(--b50)}.nv.on{background:var(--b50);color:var(--b700);font-weight:600}
-.nv .dot{width:22px;height:22px;border-radius:7px;background:var(--b100);color:var(--b700);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
-.nv.soon{color:#9ca3af}.nv.soon .dot{background:#f3f4f6;color:#9ca3af}.nv .tag{margin-left:auto;font-size:11px;color:#9ca3af;border:1px solid var(--line);border-radius:999px;padding:0 7px}
-main{padding:28px;min-width:0;max-width:1100px;width:100%}
+aside{background:var(--dk);border-right:0;padding:16px 12px;overflow:auto;position:sticky;top:60px;height:calc(100vh - 60px)}
+.ws{padding:6px 10px 14px;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:10px}.ws small{display:block;color:#94a3b8;font-size:12px}.ws b{font-size:15px;color:#fff}
+aside h4{margin:14px 10px 4px;font-size:12px;color:#64748b;font-weight:700;letter-spacing:.12em}
+.nv{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;cursor:pointer;color:#cbd5e1;border:0;background:none;width:100%;font:inherit;text-align:left}
+.nv:hover{background:rgba(255,255,255,.08);color:#fff}.nv.on{background:#ffa573;color:var(--ink);font-weight:800}
+.nv .dot{width:22px;height:22px;border-radius:7px;background:rgba(255,165,115,.18);color:#ffc4a3;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+.nv.on .dot{background:rgba(43,20,8,.15);color:var(--ink)}
+.nv.soon{color:#64748b}.nv.soon .dot{background:rgba(255,255,255,.06);color:#64748b}.nv .tag{margin-left:auto;font-size:11px;color:#64748b;border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:0 7px}main{padding:28px;min-width:0;max-width:1100px;width:100%}
 h1{margin:0 0 4px;font-size:24px}h2{margin:0 0 12px;font-size:17px}h3{margin:16px 0 6px;font-size:14px;color:#374151}
 .sub{color:var(--mut);margin:0 0 20px}
 .grid{display:grid;gap:14px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}.g5{grid-template-columns:repeat(5,1fr)}
-.card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px}.grid .card{margin-bottom:0}
-.stat{display:block;text-align:left;cursor:pointer;font:inherit;color:inherit}.stat:hover{border-color:var(--b200);box-shadow:0 4px 14px rgba(37,99,235,.08)}
+.card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px}.card h2{border-left:4px solid var(--b500);padding-left:10px}.grid .card{margin-bottom:0}
+.stat{display:block;text-align:left;cursor:pointer;font:inherit;color:inherit}.stat:hover{border-color:var(--b500);box-shadow:4px 4px 0 var(--b500)}
 .stat .l{color:var(--mut);font-size:13px}.stat .n{font-size:30px;font-weight:700;line-height:1.3}
-.tile{display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;font:inherit;color:inherit}.tile:hover{border-color:var(--b200);box-shadow:0 4px 14px rgba(37,99,235,.08)}
+.tile{display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;font:inherit;color:inherit}.tile:hover{border-color:var(--b500);box-shadow:4px 4px 0 var(--b500)}
 .tile .ic{width:36px;height:36px;border-radius:10px;background:var(--b50);color:var(--b600);display:flex;align-items:center;justify-content:center;font-weight:700}
 .tile small{color:var(--mut)}.tile.soon{opacity:.55;cursor:default}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{color:var(--mut);font-weight:500}
-button.act,.btn{background:var(--b600);color:#fff;border:0;border-radius:10px;padding:7px 14px;cursor:pointer;font:inherit}
-button.act:hover{background:var(--b700)}button.ghost{background:#fff;color:var(--b700);border:1px solid var(--b200)}button.danger{background:var(--bad)}
+button.act,.btn{background:linear-gradient(95deg,#ffa573,#ffc08a);color:var(--ink);font-weight:800;border:0;border-radius:10px;padding:7px 14px;cursor:pointer;font:inherit;font-weight:800}
+button.act:hover{filter:brightness(1.07)}button.ghost{background:#fff;color:var(--b700);border:1px solid var(--b200)}button.ghost:hover{background:var(--b50)}button.danger{background:var(--bad);color:#fff}
 button:disabled{opacity:.5;cursor:default}
-code{background:var(--b50);color:#1e3a8a;padding:3px 8px;border-radius:6px;word-break:break-all}
+code{background:var(--b50);color:#7a3410;padding:3px 8px;border-radius:6px;word-break:break-all}
 input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}input:focus,select:focus{outline:none;border-color:var(--b500);box-shadow:0 0 0 3px var(--b100)}
 .mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .badge{display:inline-block;font-size:12px;border-radius:999px;padding:1px 9px;background:var(--b50);color:var(--b700)}.badge.ok{background:#ecfdf5;color:var(--ok)}.badge.warn{background:#fffbeb;color:var(--warn)}.badge.gray{background:#f3f4f6;color:#6b7280}
@@ -73,7 +73,7 @@ pre#prev{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);
 @media(max-width:900px){.shell{grid-template-columns:1fr}header{grid-column:1}aside{position:static;height:auto;display:flex;overflow-x:auto;padding:8px;border-right:0;border-bottom:1px solid var(--line);gap:4px}aside h4,.ws{display:none}.nv{width:auto;white-space:nowrap}.g4,.g5{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}main{padding:16px}.gsearch{display:none}}
 </style></head><body>
 <div class="shell">
-<header><div class="logo" id="logo"><i></i>Shigotoku OS</div><div class="gsearch"><span class="mut">&#128269;</span><input id="gq" placeholder="資料を探す(保存先のフォルダの中を検索します)"></div><div class="who" id="who">読み込み中…</div></header>
+<header><div class="logo" id="logo"><i></i>Shigotoku OS</div><div class="gsearch"><span class="mut">&#128269;</span><input id="gq" placeholder="資料を探す(保存先のフォルダの中を検索します)"></div><div class="who" id="who">読み込み中…</div><button class="act ghost" id="lo" style="display:none">ログアウト</button></header>
 <aside id="side"></aside>
 <main id="main"></main>
 </div>
@@ -344,7 +344,12 @@ async function pageTeam(m){
 async function pageSettings(m){
  m.appendChild(el('h1','設定・使用量'));m.appendChild(el('p','保存先、AI の使用量、操作の記録を確認します。','sub'));
  if(GA_ON){const pc=card('利用状況の計測');pc.appendChild(el('p','現在: '+(gaChoice()==='granted'?'許可している':'許可していない')+'。画面の種類だけを計測し、個人情報・資料の内容は送りません。','mut'));pc.appendChild(btn(gaChoice()==='granted'?'計測を止める':'計測を許可する',()=>{gaSet(gaChoice()==='granted'?'denied':'granted');if(gaChoice()==='denied')location.reload();else render()},'act ghost'));m.appendChild(pc)}
- const f=card('保存先(Google Drive)');m.appendChild(f);
+ const sc=card('セキュリティ');
+ sc.appendChild(el('p','スマートフォンの扱い・ログイン端末を管理します。端末の判定はブラウザの情報によるもので、確実な端末の制御は、会社の Google / Microsoft の端末ポリシーと併せて行ってください。','mut'));
+ if(isAdmin()){const cur=await api('/api/workspace/security');const sel=el('select');for(const o of [['restrict','制限(標準): 労務・人事・会計など制限中の領域はスマホで見えない'],['allow','許可: パソコンと同じ'],['block','ブロック: スマホからは使えない']]){const op=el('option',o[1]);op.value=o[0];if((cur.body.mobilePolicy||'restrict')===o[0])op.selected=true;sel.appendChild(op)}
+  const row=el('div',undefined,'fld');row.appendChild(el('b','スマートフォン'));row.appendChild(sel);row.appendChild(btn('保存',async()=>{const x=await post('/api/workspace/security',{mobilePolicy:sel.value});alert(x.ok?'保存しました':'保存できませんでした')}));sc.appendChild(row)}
+ sc.appendChild(btn('自分の全端末からログアウト',async()=>{if(!confirm('すべての端末でログアウトします(AI の接続も解除されます)。よろしいですか?'))return;await post('/api/members/me/signout');location.href='/app'},'act ghost'));
+ m.appendChild(sc); const f=card('保存先(Google Drive)');m.appendChild(f);
  const r=await api('/api/workspace/folder');const b=r.body;
  f.appendChild(el('p',b.folderId?'登録済みのフォルダ ID: '+b.folderId:'保存先フォルダは未登録です。'));
  f.appendChild(el('p','手順: ① Drive に保存用フォルダを作る → ② 次のアドレスに「編集者」で共有する → ③ フォルダ ID を入力して確認ファイルを置く → ④「確認する」。','mut'));
@@ -375,6 +380,7 @@ async function render(){const r=route();renderSide();const m=$('main');m.replace
 window.addEventListener('hashchange',render);
 $('logo').onclick=()=>go('/home');
 $('gq').onkeydown=(e)=>{if(e.key==='Enter'){S.q=e.target.value.trim();if(route()==='files')render();else go('/files')}};
+lo.onclick=async()=>{await post('/logout');location.href='/login'};fetch('/login',{method:'HEAD'}).then((r)=>{if(r.ok)lo.style.display=''}).catch(()=>{});
 gaLoad();gaBanner();
 (async()=>{try{await loadCore();await render()}catch(e){}})();
 </script></body></html>`;
