@@ -7,6 +7,7 @@ import {
   ScrollText, CalendarClock, Shield, Scale, BarChart3,
   Target, Crown, Lock, Star, ArrowLeft, ArrowRight, ShieldCheck,
   ChevronDown, Mail, Megaphone, Mic, MessageSquare, Search, Calculator,
+  Compass,
 } from "lucide-react";
 import { useAuthStore } from "../store/auth";
 import { useCompanyStore } from "../store/company";
@@ -36,6 +37,7 @@ const navSections: NavSection[] = [
     items: [
       { path: "/dashboard", label: "ダッシュボード", icon: LayoutDashboard },
       { path: "/journey", label: "ジャーニーマップ", icon: Map },
+      { path: "/advisor", label: "創業コンサル（設立〜1期）", icon: Compass },
     ],
   },
   {

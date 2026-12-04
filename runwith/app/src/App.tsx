@@ -74,6 +74,7 @@ const FirstCustomersPage = lazy(routeLoaders['/journey/first-customers']!);
 const CustomerInterviewPage = lazy(routeLoaders['/journey/customer-interview']!);
 const SettlementPage = lazy(routeLoaders['/journey/settlement']!);
 const DocumentsPage = lazy(routeLoaders['/documents']!);
+const FounderAdvicePage = lazy(routeLoaders['/advisor']!);
 
 function P({ C }: { C: React.LazyExoticComponent<React.ComponentType<any>> }) {
   return (
@@ -146,6 +147,7 @@ export default function App() {
         <Route path="/journey/customer-interview" element={<P C={CustomerInterviewPage} />} />
         <Route path="/journey/settlement" element={<P C={SettlementPage} />} />
         <Route path="/documents" element={<P C={DocumentsPage} />} />
+        <Route path="/advisor" element={<P C={FounderAdvicePage} />} />
 
         <Route path="/team/invite" element={<P C={InvitePage} />} />
         <Route path="/settings" element={<P C={SettingsPage} />} />

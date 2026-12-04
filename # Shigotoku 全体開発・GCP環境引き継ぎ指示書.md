@@ -1,62 +1,68 @@
-# Shigotoku GCP基盤整備完了報告
-2026年12月4日
+# Shigotoku OS 本番接続準備・追加開発指示
 
-## 1. 今回のGCP設定完了事項
+最新のCURRENT_STATUS.mdを確認しました。
 
-以下のIAM設定を実施し、設定後の反映も確認済みです。
+GCP担当側ではGA4の最終設定、Google OAuth認証基盤の準備を進めます。以下の作業を並行して進めてください。
 
-### Shigotoku OS
-プロジェクト：shigotoku-os-prod
+## 1. 認証設定情報の確定
 
-mcp-runtime、os-api-runtimeに以下を付与済み。
-- roles/logging.logWriter
-- roles/monitoring.metricWriter
+Google・Microsoftログインの実装に対応する以下の情報を提出してください。
 
-### Shigotoku Control
-プロジェクト：shigotoku-control-prod
+- Googleログインの正式リダイレクトURI
+- Google Drive連携の正式リダイレクトURI
+- Microsoftログインの正式リダイレクトURI
+- JavaScript生成元
+- 必要なOAuthスコープ
+- 環境変数名の全一覧
+- Secret Managerに登録する項目
+- Googleログイン用とDrive連携用のクライアント分離方針
+- OS・MCPそれぞれの必要IAM
 
-control-runtimeに以下を付与済み。
-- roles/logging.logWriter
-- roles/monitoring.metricWriter
+秘密情報の実際の値は報告書に含めないでください。
 
-### BuzzIt
-プロジェクト：shigotoku-buzzit-prod
+## 2. 本番前のセキュリティ改善
 
-buzzit-runtimeに以下を追加付与済み。
-- roles/firebaseauth.viewer
-- 自身のサービスアカウントに対するroles/iam.serviceAccountTokenCreator
-- Secret Managerの既存10項目に対する個別secretAccessor
+- 監査ログを永続化する。
+- OAuth機密クライアントのclient_secretを安全に管理する。
+- 領域制限された資料が別の親フォルダやショートカット経由で検索結果に露出しないようにする。
+- OS側の領域権限とDrive側の共有権限の不一致を検出・警告する。
+- 席数上限を並行アカウント発行時にも強制する。
+- SSO連携先でも契約・所属・アプリ利用権限を検証する。
+- アカウント削除や契約終了時のセッション・AI接続失効を確認する。
+- UAによる端末判定を強固なセキュリティ境界として扱わない。
 
-Firestore、Storage、Logging、Monitoringの既存権限も維持しています。
+## 3. AI Bridge
 
-## 2. 残存するGCP側の課題
+Grok CLIの実Drive保存と3往復試験の成功を確認しました。
 
-- OS・Controlの請求先は未接続。
-- Googleの上限緩和承認待ち。
-- Firestore・KMS・Cloud Run・Artifact Registryの構築は未完了。
-- 本番環境での実行権限試験は未実施。
+Cursor公式CLIの結果とは区別してください。
 
-## 3. 役割分担の更新
+Firestoreによるジョブキュー・リース・二重実行防止・障害復旧を実装してください。
 
-独自ドメイン・DNS・各アプリのURL管理はCursor側で担当してください。
+OSレベルの隔離、無人実行の契約条件、費用上限が確認できるまでは常時自動運転を開始しないでください。
 
-ChatGPT側はGCP、Firebase、IAM、GA4、データ移行、セキュリティ、クラウド費用管理を担当します。
+## 4. 一般ユーザー向けUI
 
-## 4. 今後の依頼
+実ブラウザでの操作試験を実施してください。
 
-現在進行中のOS・MCP・AI Bridge開発を優先し、引き続き進めてください。
+初回ログイン、保存先登録、AI接続、ファイル検索、成果物保存、社員招待、権限管理までの一連の操作を確認してください。
 
-その作業が完了した段階で、以下をまとめて報告してください。
+## 5. 文書の整合性
 
-- OS・MCPの最新GCP_REQUEST.md
-- 最新DEPLOYMENT.md
-- 必要なFirestore・KMS・Secret Manager構成
-- 各実行用サービスアカウントの必要権限
-- BuzzItの独立環境へのデプロイ前検証手順
-- BuzzItのCORS許可オリジン
-- BuzzItのデータ移行リハーサル手順
-- DeckIt・RunwithのFirestore東京移行に関するコード依存関係
+CURRENT_STATUS.mdに古い記述が残っています。
 
-本番デプロイやデータ移行は別途確認後に実施します。
+- 一般ユーザー向け画面の実装状況
+- Google・Microsoftログインの実装状況
+- Grok CLIとCursor CLIの区別
+- 実Drive保存と3往復試験
+- テスト件数
+- タスク・予定のMCPツール
+- GCPプロジェクトの作成状況
 
-今回の設定結果をCURRENT_STATUS.mdおよびGCP関連文書に反映してください。
+最新の事実に統一し、過去の経緯はCHANGELOG.mdに移してください。
+
+GCP_REQUEST.md、MCP_OAUTH_REQUEST.md、DEPLOYMENT.mdも最新実装に合わせて更新してください。
+
+独自ドメイン・DNS・アプリURLは引き続きCursor側で管理してください。
+
+既存8製品への追加変更、本番デプロイ、GCP設定変更、外部公開は別途承認後に実施してください。
