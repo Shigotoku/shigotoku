@@ -55,6 +55,8 @@ export interface WritableStorage extends ReadOnlyStorage {
   stat(id: string): Promise<ItemMeta>;
   /** expectedVersion が現在のバージョンと一致するときだけ本文を置き換える。不一致は CONFLICT */
   update(id: string, content: string, expectedVersion: string): Promise<ItemMeta>;
+  /** 指定フォルダ配下を存在しないものとして扱う複製(領域ごとの閲覧制限)。非対応の保存先は未提供 */
+  withHidden?(folderIds: readonly string[]): WritableStorage;
 }
 
 /** MCP / API が使う、範囲が固定された読み取り専用のストレージ */

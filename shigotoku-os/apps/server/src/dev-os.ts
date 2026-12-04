@@ -13,8 +13,17 @@ const mcpUrl = new URL(`${base}/mcp`);
 const repo = new MemoryRepository();
 repo.tenants.set('demo', { id: 'demo', name: 'デモ会社', status: 'active', monthlyOpLimit: 10_000 });
 repo.users.set('u1', { id: 'u1', tenantId: 'demo', email: 'u1@demo.example', role: 'owner', status: 'active' });
+repo.tenantBindings.set('demo', { tenantId: 'demo', rootFolderId: 'ROOT' }); // 共有フォルダ(全員が使う)
 repo.bindings.set('u1', { userId: 'u1', tenantId: 'demo', rootFolderId: 'ROOT' });
-const drive = new MemoryDriveClient([{ id: 'ROOT', name: 'Shigotoku', mimeType: 'application/vnd.google-apps.folder', parents: ['DRIVE'] }]);
+repo.users.set('u2', { id: 'u2', tenantId: 'demo', email: 'u2@demo.example', role: 'member', status: 'active' }); // 一般メンバー(/dev/login?user=u2)
+const F = 'application/vnd.google-apps.folder';
+const drive = new MemoryDriveClient([
+  { id: 'ROOT', name: 'Shigotoku', mimeType: F, parents: ['DRIVE'] },
+  { id: 'F_labor', name: '労務', mimeType: F, parents: ['ROOT'] },
+  { id: 'F_sales', name: '営業', mimeType: F, parents: ['ROOT'] },
+  { id: 'd1', name: '就業規則', mimeType: 'text/markdown', parents: ['F_labor'], content: '# 就業規則(デモ)', modifiedTime: '2026-12-01T00:00:00Z' },
+  { id: 'd2', name: '提案書のひな形', mimeType: 'text/markdown', parents: ['F_sales'], content: '# 提案書(デモ)', modifiedTime: '2026-12-02T00:00:00Z' },
+]);
 
 const provider = new ShigotokuOAuthProvider({ repo, resource: mcpUrl, consentUrl: new URL(`${base}/oauth/consent`) });
 const app = createOsApp({

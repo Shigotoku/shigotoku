@@ -106,6 +106,47 @@ export interface Artifact {
   revisionNumber: number;
 }
 
+/** 領域(労務・会計など)の閲覧設定。folderId 配下の資料は、restricted のとき allowedUserIds と owner/admin だけが見える */
+export interface AreaAcl {
+  tenantId: string;
+  areaId: string;
+  folderId?: string;
+  restricted: boolean;
+  allowedUserIds: string[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface Task {
+  id: string;
+  tenantId: string;
+  title: string;
+  notes?: string;
+  assigneeId: string;
+  createdBy: string;
+  /** YYYY-MM-DD */
+  dueDate?: string;
+  status: 'open' | 'done';
+  areaId?: string;
+  createdAt: string;
+  doneAt?: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  tenantId: string;
+  title: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:MM(終日は省略) */
+  startTime?: string;
+  endTime?: string;
+  notes?: string;
+  createdBy: string;
+  /** company: ワークスペース全員に見える / private: 作成者だけ */
+  scope: 'company' | 'private';
+  areaId?: string;
+}
 /** OAuth の永続状態の種別。クライアント登録・同意中の要求・認可コード・アクセス/リフレッシュトークン(キーはハッシュ) */
 export type OAuthKind = 'client' | 'txn' | 'code' | 'access' | 'refresh';
 
@@ -135,6 +176,17 @@ export interface Repository {
   getUsage(tenantId: string, period: string): Promise<number>;
   listUsers(tenantId: string): Promise<User[]>;
 
+  putAreaAcl(a: AreaAcl): Promise<void>;
+  listAreaAcls(tenantId: string): Promise<AreaAcl[]>;
+  putTask(t: Task): Promise<void>;
+  getTask(tenantId: string, id: string): Promise<Task | null>;
+  listTasks(tenantId: string): Promise<Task[]>;
+  deleteTask(tenantId: string, id: string): Promise<void>;
+  putEvent(e: CalendarEvent): Promise<void>;
+  getEvent(tenantId: string, id: string): Promise<CalendarEvent | null>;
+  listEvents(tenantId: string): Promise<CalendarEvent[]>;
+  deleteEvent(tenantId: string, id: string): Promise<void>;
+
   // --- OAuth の永続状態(複数インスタンス・再起動に耐えるため Repository に置く。トークンはハッシュのみ) ---
   /** expiresAtMs は掃除(Firestore の TTL ポリシー)用。有効期限の判定は呼び出し側が行う */
   putOAuth(kind: OAuthKind, key: string, value: unknown, expiresAtMs?: number): Promise<void>;
@@ -156,6 +208,9 @@ export class MemoryRepository implements Repository {
   private readonly artifacts = new Map<string, Artifact>();
   private readonly usage = new Map<string, number>();
   private readonly oauth = new Map<string, unknown>();
+  private readonly acls = new Map<string, AreaAcl>();
+  private readonly tasks = new Map<string, Task>();
+  private readonly events = new Map<string, CalendarEvent>();
 
   async getTenant(id: string) {
     return this.tenants.get(id) ?? null;
@@ -224,7 +279,38 @@ export class MemoryRepository implements Repository {
   async listUsers(tenantId: string) {
     return [...this.users.values()].filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }));
   }
-  async getUsage(tenantId: string, period: string) {
+  async putAreaAcl(a: AreaAcl) {
+    this.acls.set(`${a.tenantId}:${a.areaId}`, structuredClone(a));
+  }
+  async listAreaAcls(tenantId: string) {
+    return [...this.acls.values()].filter((a) => a.tenantId === tenantId).map((a) => structuredClone(a));
+  }
+  async putTask(t: Task) {
+    this.tasks.set(t.id, structuredClone(t));
+  }
+  async getTask(tenantId: string, id: string) {
+    const t = this.tasks.get(id);
+    return t && t.tenantId === tenantId ? structuredClone(t) : null;
+  }
+  async listTasks(tenantId: string) {
+    return [...this.tasks.values()].filter((t) => t.tenantId === tenantId).map((t) => structuredClone(t));
+  }
+  async deleteTask(tenantId: string, id: string) {
+    if (this.tasks.get(id)?.tenantId === tenantId) this.tasks.delete(id);
+  }
+  async putEvent(e: CalendarEvent) {
+    this.events.set(e.id, structuredClone(e));
+  }
+  async getEvent(tenantId: string, id: string) {
+    const e = this.events.get(id);
+    return e && e.tenantId === tenantId ? structuredClone(e) : null;
+  }
+  async listEvents(tenantId: string) {
+    return [...this.events.values()].filter((e) => e.tenantId === tenantId).map((e) => structuredClone(e));
+  }
+  async deleteEvent(tenantId: string, id: string) {
+    if (this.events.get(id)?.tenantId === tenantId) this.events.delete(id);
+  }  async getUsage(tenantId: string, period: string) {
     return this.usage.get(`${tenantId}:${period}`) ?? 0;
   }
   async putOAuth(kind: OAuthKind, key: string, value: unknown) {

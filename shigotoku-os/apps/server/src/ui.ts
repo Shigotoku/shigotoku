@@ -52,6 +52,9 @@ input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-r
 .chk{width:24px;height:24px;border-radius:50%;border:2px solid var(--b200);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}.chk.done{background:var(--ok);border-color:var(--ok)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 14px;cursor:pointer;font:inherit}.chip:hover{border-color:var(--b500);color:var(--b700)}
 pre#prev{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;max-height:460px;overflow:auto}
+.cal{table-layout:fixed}.cal th{text-align:center;padding:6px}.cal td{height:92px;padding:4px 6px;border:1px solid var(--line);cursor:pointer;vertical-align:top;font-size:12px;overflow:hidden}.cal td:hover{background:var(--b50)}.cal td.out{background:#fafafa;color:#9ca3af}.cal td.sel{outline:2px solid var(--b500);outline-offset:-2px}.cal td.today .d{background:var(--b600);color:#fff;border-radius:999px;padding:0 7px}
+.cal .d{font-weight:600;display:inline-block}.ev{display:block;margin-top:2px;padding:1px 6px;border-radius:6px;background:var(--b100);color:var(--b700);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ev.pv{background:#ede9fe;color:#6d28d9}
+.lock{font-size:12px;color:var(--warn)}.tdone{text-decoration:line-through;color:var(--mut)}.fld{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 @media(max-width:900px){.shell{grid-template-columns:1fr}header{grid-column:1}aside{position:static;height:auto;display:flex;overflow-x:auto;padding:8px;border-right:0;border-bottom:1px solid var(--line);gap:4px}aside h4,.ws{display:none}.nv{width:auto;white-space:nowrap}.g4,.g5{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}main{padding:16px}.gsearch{display:none}}
 </style></head><body>
 <div class="shell">
@@ -63,7 +66,7 @@ pre#prev{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);
 const $=(id)=>document.getElementById(id);
 const H={'X-Requested-With':'shigotoku'};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;return e};
-const S={me:null,apps:[],areas:[],arts:[],conns:[],q:'',open:null};
+const S={me:null,apps:[],areas:[],arts:[],conns:[],tasks:[],events:[],people:[],q:'',open:null};
 async function api(path,opt){const r=await fetch(path,{credentials:'same-origin',...opt,headers:{...H,...(opt&&opt.headers)}});if(r.status===401){location.href='/app';throw new Error('unauthorized')}let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,body:j}}
 const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
 const fmt=(s)=>s?new Date(s).toLocaleString('ja-JP'):'-';
@@ -77,12 +80,16 @@ const stateLabel={DRAFT:['承認待ち','warn'],APPROVED:['承認済み','ok'],A
 const badgeFor=(s)=>{const l=stateLabel[s]||[s,'gray'];return el('span',l[0],'badge '+l[1])};
 const isAdmin=()=>S.me&&(S.me.role==='owner'||S.me.role==='admin');
 
+const ymd=(y,m,d)=>{const x=new Date(y,m,d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+const todayStr=()=>{const d=new Date();return ymd(d.getFullYear(),d.getMonth(),d.getDate())};
+const who=(id)=>{const p=S.people.find((x)=>x.id===id);return p?p.email.split('@')[0]:'-'};
+const areaName=(id)=>{const a=S.areas.find((x)=>x.id===id);return a?a.name:''};
 const NAV=[
  ['home','ホーム','H'],
  ['@領域'],
  ['area/labor','労務','労'],['area/accounting','会計','会'],['area/hr','人事','人'],['area/sales','営業','営'],['area/general','総務・法務','総'],
- ['@仕事'],['files','ファイル','F'],['artifacts','成果物','成'],['apps','アプリ','A'],['team','チーム','T'],
- ['@準備中'],['soon/tasks','タスク','✓','soon'],['soon/calendar','カレンダー','日','soon'],['soon/projects','プロジェクト','P','soon'],['soon/knowledge','ナレッジ','K','soon'],['soon/automation','自動化','自','soon'],
+ ['@仕事'],['tasks','タスク','✓'],['calendar','カレンダー','日'],['files','ファイル','F'],['artifacts','成果物','成'],['apps','アプリ','A'],['team','チーム','T'],
+ ['@準備中'],['soon/projects','プロジェクト','P','soon'],['soon/knowledge','ナレッジ','K','soon'],['soon/automation','自動化','自','soon'],
  ['@設定'],['connect','AI 接続','AI'],['settings','設定・使用量','設']
 ];
 function route(){const h=(location.hash||'#/home').replace(/^#\\/?/,'');return h||'home'}
@@ -92,8 +99,8 @@ function renderSide(){const cur=route();const s=$('side');s.replaceChildren();
   const b=el('button',undefined,'nv'+(cur===n[0]?' on':'')+(n[3]?' soon':''));b.appendChild(el('span',n[2],'dot'));b.appendChild(el('span',n[1]));if(n[3])b.appendChild(el('span','準備中','tag'));b.onclick=()=>go('/'+n[0]);s.appendChild(b)}}
 
 async function loadCore(){
- const [me,apps,areas,arts,conns]=await Promise.all([api('/api/me'),api('/api/apps'),api('/api/areas'),api('/api/artifacts'),api('/api/connections')]);
- S.me=me.body;S.apps=apps.body.apps||[];S.areas=areas.body.areas||[];S.arts=arts.body.artifacts||[];S.conns=conns.body.connections||[];
+ const t0=new Date();const from=ymd(t0.getFullYear(),t0.getMonth(),1),to=ymd(t0.getFullYear(),t0.getMonth()+2,0);const [me,apps,areas,arts,conns,tasks,events,people]=await Promise.all([api('/api/me'),api('/api/apps'),api('/api/areas'),api('/api/artifacts'),api('/api/connections'),api('/api/tasks'),api('/api/events?from='+from+'&to='+to),api('/api/people')]);
+ S.me=me.body;S.apps=apps.body.apps||[];S.areas=areas.body.areas||[];S.arts=arts.body.artifacts||[];S.conns=conns.body.connections||[];S.tasks=tasks.body.tasks||[];S.events=events.body.events||[];S.people=people.body.people||[];
  $('who').textContent=S.me.email+'('+(S.me.role==='owner'?'オーナー':S.me.role==='admin'?'管理者':'メンバー')+')'}
 
 /* ---------- ホーム ---------- */
@@ -103,14 +110,17 @@ function pageHome(m){
  const week=Date.now()-7*86400000;const newer=S.arts.filter((a)=>new Date(a.updatedAt).getTime()>week);
  const live=S.conns.filter((c)=>!c.revokedAt);
  const stats=el('div',undefined,'grid g4');
- for(const x of [['承認待ちの成果物',pending.length,'/artifacts'],['今週の新しい成果物',newer.length,'/artifacts'],['接続中の AI',live.length,'/connect'],['今月の AI 操作',S.me.usageThisMonth+(S.me.monthlyLimit?' / '+S.me.monthlyLimit:''),'/settings']]){
+ const td=todayStr();const myDue=S.tasks.filter((t)=>t.status==='open'&&t.assigneeId===S.me.id&&t.dueDate&&t.dueDate<=td);const todayEv=S.events.filter((e)=>e.date===td);
+ for(const x of [['今日までのタスク',myDue.length,'/tasks'],['承認待ちの成果物',pending.length,'/artifacts'],['接続中の AI',live.length,'/connect'],['今月の AI 操作',S.me.usageThisMonth+(S.me.monthlyLimit?' / '+S.me.monthlyLimit:''),'/settings']]){
   const c=el('button',undefined,'card stat');c.appendChild(el('div',x[0],'l'));c.appendChild(el('div',String(x[1]),'n'));c.onclick=()=>go(x[2]);stats.appendChild(c)}
  m.appendChild(stats);const gap=el('div');gap.style.height='14px';m.appendChild(gap);
  const steps=[[S.me.driveConnected,'保存先(Google Drive のフォルダ)を決める','AI が作った資料の保存先です。管理者が 1 回だけ設定します。','/settings'],[live.length>0,'AI(ChatGPT・Cursor など)をつなぐ','つなぎ方と接続先 URL を案内します。','/connect'],[S.arts.length>0,'AI に最初の資料づくりを頼む','「領域」から依頼文をコピーして AI に貼るだけです。','/area/general']];
  const left=steps.filter((s)=>!s[0]).length;
  if(left){const c=card('はじめかた(あと '+left+' ステップ)');for(const s of steps){const r=el('div',undefined,'step');r.appendChild(el('div',s[0]?'✓':'','chk'+(s[0]?' done':'')));const x=el('div');x.appendChild(el('b',s[1]));x.appendChild(el('div',s[2],'mut'));r.appendChild(x);if(!s[0]){const b=btn('進める',()=>go(s[3]),'act ghost');b.style.marginLeft='auto';r.appendChild(b)}c.appendChild(r)}m.appendChild(c)}
  const todo=card('今日やること');
- if(!pending.length)todo.appendChild(el('p','承認待ちの成果物はありません。AI が資料を保存すると、ここに並びます。','mut'));
+ for(const t of myDue.slice(0,8)){const r=el('div',undefined,'step');const x=el('div');x.appendChild(el('b',t.title));x.appendChild(el('div',(t.dueDate<td?'期限超過 '+t.dueDate:'今日が期限')+(t.areaId?'・'+areaName(t.areaId):''),t.dueDate<td?'bad':'mut'));r.appendChild(x);const b=btn('完了',async()=>{await post('/api/tasks/'+encodeURIComponent(t.id),{status:'done'});await loadCore();render()},'act ghost');b.style.marginLeft='auto';r.appendChild(b);todo.appendChild(r)}
+ for(const e of todayEv.slice(0,5)){const r=el('div',undefined,'step');const x=el('div');x.appendChild(el('b',(e.startTime?e.startTime+' ':'')+e.title));x.appendChild(el('div','今日の予定'+(e.scope==='private'?'(自分だけ)':''),'mut'));r.appendChild(x);todo.appendChild(r)}
+ if(!pending.length&&!myDue.length&&!todayEv.length)todo.appendChild(el('p','今日の予定・期限のタスク・承認待ちの成果物はありません。','mut'));
  for(const a of pending.slice(0,6)){const r=el('div',undefined,'step');const x=el('div');x.appendChild(el('b',a.title));x.appendChild(el('div',(a.sourceClient||'AI')+' が作成・'+fmt(a.updatedAt),'mut'));r.appendChild(x);const b=btn('確認して承認',()=>go('/artifacts'));b.style.marginLeft='auto';r.appendChild(b);todo.appendChild(r)}
  m.appendChild(todo);
  const ai=card('AI アシスタント');ai.appendChild(el('p','仕事は ChatGPT や Cursor など、普段使っている AI に頼みます。OS につなぐと、AI が社内の資料を探して読み、作った資料を保存先に保存します(承認は人が行います)。','mut'));
@@ -121,27 +131,108 @@ function pageHome(m){
  chip('議事録をまとめる(依頼文をコピー)',async()=>{try{await navigator.clipboard.writeText('この議事録を要約して、決まったことと次のアクションを分けて、成果物として保存して: ')}catch(e){}go('/connect')});
  chip('AI をつなぐ',()=>go('/connect'));ai.appendChild(chips);m.appendChild(ai);
  m.appendChild(el('h2','仕事の領域'));const ag=el('div',undefined,'grid g5');
- for(const a of S.areas){const t=el('button',undefined,'card tile');t.appendChild(el('div',a.name[0],'ic'));t.appendChild(el('b',a.name));t.appendChild(el('small',a.tagline));t.onclick=()=>go('/area/'+a.id);ag.appendChild(t)}m.appendChild(ag);
+ for(const a of S.areas){const t=el('button',undefined,'card tile');t.appendChild(el('div',a.name[0],'ic'));t.appendChild(el('b',a.name));t.appendChild(el('small',a.tagline));if(!a.canView)t.appendChild(el('span','閲覧が制限されています','lock'));t.onclick=()=>go('/area/'+a.id);ag.appendChild(t)}m.appendChild(ag);
  const h=el('h2','マイアプリ');h.style.marginTop='24px';m.appendChild(h);const pg=el('div',undefined,'grid g4');
  for(const a of S.apps){const t=el('button',undefined,'card tile'+(a.status==='soon'?' soon':''));t.appendChild(el('div',a.name[0],'ic'));t.appendChild(el('b',a.name.replace(/\\(.*\\)/,'')));t.appendChild(el('small',a.status==='available'?'AI につなげます':'準備中'));if(a.status==='available')t.onclick=()=>go('/apps');pg.appendChild(t)}m.appendChild(pg)}
 
 /* ---------- 領域 ---------- */
+function areaAdmin(m,a){
+ const c=card('この領域の公開設定(オーナー・管理者)');
+ c.appendChild(el('p','領域のフォルダを結び付け、閲覧できる人を絞ります。制限は画面・検索・AI(ChatGPT / Cursor)のすべてに効き、許可されていない人にはフォルダも資料も「存在しない」ものとして扱われます。オーナー・管理者は常に閲覧できます。','mut'));
+ const f=el('div',undefined,'fld');const inp=el('input');inp.placeholder='この領域の Drive フォルダ ID(保存先フォルダの中)';inp.style.flex='1';inp.value=a.folderId||'';f.appendChild(inp);c.appendChild(f);
+ const rl=el('label',undefined,'fld');const cb=el('input');cb.type='checkbox';cb.checked=!!a.restricted;rl.appendChild(cb);rl.appendChild(el('span','閲覧を制限する(許可したメンバーだけ)'));c.appendChild(rl);
+ const box=el('div',undefined,'fld');const allowed=new Set(a.allowedUserIds||[]);
+ for(const p of S.people){if(p.id===S.me.id)continue;const l=el('label',undefined,'chip');const k=el('input');k.type='checkbox';k.checked=allowed.has(p.id);k.onchange=()=>{if(k.checked)allowed.add(p.id);else allowed.delete(p.id)};l.appendChild(k);l.appendChild(el('span',' '+p.email));box.appendChild(l)}
+ c.appendChild(el('h3','閲覧を許可するメンバー'));c.appendChild(S.people.length>1?box:el('p','ほかのメンバーはいません。','mut'));
+ const out=el('div');
+ c.appendChild(btn('保存する',async()=>{const x=await post('/api/areas/'+encodeURIComponent(a.id)+'/settings',{folderId:inp.value.trim()||null,restricted:cb.checked,allowedUserIds:[...allowed]});
+  if(!x.ok){out.replaceChildren(el('p','保存できませんでした: '+({folder_not_found:'フォルダが保存先の中に見つかりません',folder_in_use:'そのフォルダは別の領域で使われています',drive_not_connected:'保存先が未設定です'}[x.body.error]||x.body.error||x.status),'bad'));return}
+  await loadCore();render()}));c.appendChild(out);m.appendChild(c)}
 async function pageArea(m,id){
  const a=S.areas.find((x)=>x.id===id);if(!a){m.appendChild(el('p','見つかりません。'));return}
- m.appendChild(el('h1',a.name));m.appendChild(el('p',a.tagline,'sub'));
- if(a.sensitive)m.appendChild(el('div','この領域は個人情報・機微情報を含みやすい資料です。現在は、保存先に指定したフォルダ全体がワークスペースの全員から見えます(領域ごとの閲覧制限は未実装)。機微な資料は、閲覧を絞ったフォルダに分け、AI に渡す前に取り扱いルールを確認してください。','notice'));
+ const h=el('h1',a.name);m.appendChild(h);m.appendChild(el('p',a.tagline,'sub'));
+ if(!a.canView){m.appendChild(card('閲覧が制限されています',el('p','この領域の資料は、許可されたメンバーだけが見られます。必要な場合は、オーナーまたは管理者に依頼してください。'),el('p','領域に関する予定やタスクも表示されません。','mut')));return}
+ if(a.restricted)m.appendChild(el('div','この領域は閲覧が制限されています(許可されたメンバーとオーナー・管理者だけが見られます)。','notice'));
+ else if(a.sensitive)m.appendChild(el('div','この領域は個人情報・機微情報を含みやすい資料です。'+(isAdmin()?'下の「公開設定」で、領域のフォルダを設定して閲覧を制限してください。':'現在は制限されていません。管理者に相談してください。'),'notice'));
+ if(a.duties&&a.duties.length){const dc=card('この領域の仕事');const g=el('div',undefined,'grid g3');
+  for(const d of a.duties){const app=d.appId?S.apps.find((x)=>x.id===d.appId):null;const t=el('button',undefined,'card tile'+(d.appId&&!app?' soon':''));t.appendChild(el('b',d.name));t.appendChild(el('small',d.detail));
+   if(d.appId){t.appendChild(el('span',app&&app.status==='available'?'アプリを開く →':'アプリ準備中',app&&app.status==='available'?'badge ok':'badge gray'));if(app&&app.status==='available')t.onclick=()=>go('/apps')}
+   else t.onclick=()=>{const p=d.name+'について、社内の資料を探して要点を整理して、成果物として保存して';navigator.clipboard.writeText(p).then(()=>{t.querySelector('small').textContent='依頼文をコピーしました'},()=>{})};
+   g.appendChild(t)}dc.appendChild(g);m.appendChild(dc)}
  const g=el('div',undefined,'grid g2');
  const c1=card('AI への依頼(コピーして ChatGPT / Cursor に貼る)');for(const p of a.prompts)c1.appendChild(promptRow(p));c1.appendChild(el('p','AI が作った資料は「成果物」に下書きで保存され、人が承認するまで確定しません。','mut'));
  const c2=card('この領域の資料');const box=el('div');box.appendChild(el('p','探しています…','mut'));c2.appendChild(box);g.appendChild(c1);g.appendChild(c2);m.appendChild(g);
+ const tk=S.tasks.filter((t)=>t.areaId===a.id&&t.status==='open');
+ const tc=card('この領域のタスク');if(!tk.length)tc.appendChild(el('p','開いているタスクはありません。','mut'));else tc.appendChild(table(['タスク','担当','期限'],tk.slice(0,8).map((t)=>[t.title,who(t.assigneeId),t.dueDate||'-'])));tc.appendChild(btn('タスクを追加',()=>{S.newTaskArea=a.id;go('/tasks')},'act ghost'));m.appendChild(tc);
+ if(isAdmin())areaAdmin(m,a);
  const seen=new Map();let fail=null;
- for(const k of a.keywords){const r=await api('/api/documents/search?q='+encodeURIComponent(k));if(!r.ok){fail=r.status;break}for(const d of r.body.results||[])if(!seen.has(d.id))seen.set(d.id,d)}
+ for(const k of a.keywords){const r=await api('/api/documents/search?area='+encodeURIComponent(a.id)+'&q='+encodeURIComponent(k));if(!r.ok){fail=r.status;break}for(const d of r.body.results||[])if(!seen.has(d.id))seen.set(d.id,d)}
  box.replaceChildren();
  if(fail){box.appendChild(el('p',fail===409?'保存先が未設定です。「設定」で保存先を決めると、資料が探せます。':'検索できませんでした。','mut'));return}
- if(!seen.size){box.appendChild(el('p','関連する資料はまだありません(探した言葉: '+a.keywords.join('・')+')。','mut'))}
- else box.appendChild(table(['タイトル','更新',''],[...seen.values()].slice(0,10).map((d)=>[d.title,fmt(d.modifiedTime),btn('開く',()=>{S.q='';S.open=d.id;go('/files')},'act ghost')])));
+ if(!seen.size){box.appendChild(el('p','関連する資料はまだありません(探した言葉: '+a.keywords.join('・')+')。'+(a.folderConfigured?'':' 領域のフォルダは未設定です。'),'mut'))}
+ else box.appendChild(table(['タイトル','更新',''],[...seen.values()].slice(0,10).map((d)=>[d.title,fmt(d.modifiedTime),btn('開く',()=>{S.q='';S.open=d.id;S.openArea=a.id;go('/files')},'act ghost')])));
  const mine=S.arts.filter((x)=>a.keywords.some((k)=>x.title.includes(k)));
  if(mine.length){c2.appendChild(el('h3','この領域の成果物'));c2.appendChild(table(['タイトル','状態'],mine.slice(0,8).map((x)=>[x.title,badgeFor(x.state)])))}}
 
+/* ---------- タスク ---------- */
+async function pageTasks(m){
+ m.appendChild(el('h1','タスク'));m.appendChild(el('p','担当と期限のある仕事です。自分が担当、または自分が作ったタスクが並びます。「ホーム」の今日やることにも出ます。','sub'));
+ const f=card('タスクを追加');const row=el('div',undefined,'fld');
+ const ti=el('input');ti.placeholder='やること(例: 請求書を送る)';ti.style.flex='1';ti.style.minWidth='220px';
+ const di=el('input');di.type='date';
+ const as=el('select');for(const p of S.people){const o=el('option',p.email+(p.id===S.me.id?'(自分)':''));o.value=p.id;if(p.id===S.me.id)o.selected=true;as.appendChild(o)}
+ const ar=el('select');const o0=el('option','領域なし');o0.value='';ar.appendChild(o0);for(const a of S.areas)if(a.canView){const o=el('option',a.name);o.value=a.id;if(S.newTaskArea===a.id)o.selected=true;ar.appendChild(o)}S.newTaskArea=null;
+ const out=el('div');
+ row.appendChild(ti);row.appendChild(di);row.appendChild(as);row.appendChild(ar);
+ row.appendChild(btn('追加',async()=>{if(!ti.value.trim())return;const x=await post('/api/tasks',{title:ti.value,dueDate:di.value||undefined,assigneeId:as.value,areaId:ar.value||undefined});if(!x.ok){out.replaceChildren(el('p','追加できませんでした: '+(x.body.error||x.status),'bad'));return}await loadCore();render()}));
+ f.appendChild(row);f.appendChild(out);m.appendChild(f);
+ let all=false;const c=card('');const body=el('div');
+ const load=async()=>{const r=await api('/api/tasks'+(all?'?scope=all':''));const ts=r.body.tasks||[];const td=todayStr();body.replaceChildren();
+  if(!ts.length){body.appendChild(el('p','タスクはありません。','mut'));return}
+  const open=ts.filter((t)=>t.status==='open'),done=ts.filter((t)=>t.status==='done').slice(-10);
+  const rowOf=(t)=>{const tt=el('span',t.title,t.status==='done'?'tdone':'');const due=t.dueDate?el('span',t.dueDate,'badge '+(t.status==='open'&&t.dueDate<td?'warn':t.dueDate===td?'':'gray')):'-';
+   const cell=el('span');cell.appendChild(btn(t.status==='done'?'戻す':'完了',async()=>{await post('/api/tasks/'+encodeURIComponent(t.id),{status:t.status==='done'?'open':'done'});await loadCore();render()},'act ghost'));
+   if(t.createdBy===S.me.id||isAdmin()){const d=btn('削除',async()=>{if(!confirm('「'+t.title+'」を削除しますか?'))return;await post('/api/tasks/'+encodeURIComponent(t.id)+'/delete');await loadCore();render()},'act danger');d.style.marginLeft='6px';cell.appendChild(d)}
+   return [tt,who(t.assigneeId),due,areaName(t.areaId)||'-',cell]};
+  body.appendChild(table(['タスク','担当','期限','領域',''],[...open,...done].map(rowOf)))};
+ if(isAdmin()){const tg=btn('全員のタスクを表示',async()=>{all=!all;tg.textContent=all?'自分のタスクだけ表示':'全員のタスクを表示';await load()},'act ghost');c.appendChild(tg)}
+ c.appendChild(body);m.appendChild(c);await load()}
+
+/* ---------- カレンダー ---------- */
+const CAL={y:new Date().getFullYear(),mo:new Date().getMonth(),sel:todayStr()};
+async function pageCalendar(m){
+ m.appendChild(el('h1','カレンダー'));m.appendChild(el('p','全社の予定は全員に表示されます。「自分だけ」の予定は作った人だけに表示されます。期限のあるタスクも日付に出ます。','sub'));
+ const first=ymd(CAL.y,CAL.mo,1),last=ymd(CAL.y,CAL.mo+1,0);
+ const [er,tr]=await Promise.all([api('/api/events?from='+first+'&to='+last),api('/api/tasks')]);
+ const evs=er.body.events||[];const tks=(tr.body.tasks||[]).filter((t)=>t.status==='open'&&t.dueDate&&t.dueDate>=first&&t.dueDate<=last);
+ const nav=el('div',undefined,'fld');nav.appendChild(btn('‹ 前の月',()=>{CAL.mo--;if(CAL.mo<0){CAL.mo=11;CAL.y--}CAL.sel=ymd(CAL.y,CAL.mo,1);render()},'act ghost'));
+ const ttl=el('h2',CAL.y+'年'+(CAL.mo+1)+'月');ttl.style.margin='0 12px';nav.appendChild(ttl);
+ nav.appendChild(btn('次の月 ›',()=>{CAL.mo++;if(CAL.mo>11){CAL.mo=0;CAL.y++}CAL.sel=ymd(CAL.y,CAL.mo,1);render()},'act ghost'));
+ nav.appendChild(btn('今日',()=>{const d=new Date();CAL.y=d.getFullYear();CAL.mo=d.getMonth();CAL.sel=todayStr();render()},'act ghost'));
+ const c=card('');c.appendChild(nav);
+ const t=el('table',undefined,'cal');const hr=el('tr');for(const w of ['日','月','火','水','木','金','土'])hr.appendChild(el('th',w));t.appendChild(hr);
+ const start=new Date(CAL.y,CAL.mo,1).getDay();const td=todayStr();
+ for(let w=0;w<6;w++){const tr2=el('tr');for(let d=0;d<7;d++){const dt=new Date(CAL.y,CAL.mo,1-start+w*7+d);const key=ymd(dt.getFullYear(),dt.getMonth(),dt.getDate());
+   const cell=el('td',undefined,(dt.getMonth()!==CAL.mo?'out ':'')+(key===CAL.sel?'sel ':'')+(key===td?'today':''));cell.appendChild(el('span',String(dt.getDate()),'d'));
+   for(const e of evs.filter((x)=>x.date===key).slice(0,3))cell.appendChild(el('span',(e.startTime?e.startTime+' ':'')+e.title,'ev'+(e.scope==='private'?' pv':'')));
+   const nt=tks.filter((x)=>x.dueDate===key).length;if(nt)cell.appendChild(el('span','✓ タスク'+nt+'件','ev pv'));
+   cell.onclick=()=>{CAL.sel=key;render()};tr2.appendChild(cell)}
+  t.appendChild(tr2)}
+ c.appendChild(t);m.appendChild(c);
+ const dc=card(CAL.sel+' の予定');
+ const day=evs.filter((x)=>x.date===CAL.sel);if(!day.length)dc.appendChild(el('p','予定はありません。','mut'));
+ for(const e of day){const r=el('div',undefined,'step');const x=el('div');x.appendChild(el('b',(e.startTime?e.startTime+(e.endTime?'〜'+e.endTime:'')+' ':'')+e.title));x.appendChild(el('div',(e.scope==='private'?'自分だけ':'全社')+(e.areaId?'・'+areaName(e.areaId):'')+(e.notes?'・'+e.notes:''),'mut'));r.appendChild(x);
+  if(e.createdBy===S.me.id||(isAdmin()&&e.scope==='company')){const b=btn('削除',async()=>{if(!confirm('「'+e.title+'」を削除しますか?'))return;await post('/api/events/'+encodeURIComponent(e.id)+'/delete');render()},'act danger');b.style.marginLeft='auto';r.appendChild(b)}dc.appendChild(r)}
+ for(const k of tks.filter((x)=>x.dueDate===CAL.sel)){const r=el('div',undefined,'step');const x=el('div');x.appendChild(el('b','✓ '+k.title));x.appendChild(el('div','タスクの期限・担当 '+who(k.assigneeId),'mut'));r.appendChild(x);dc.appendChild(r)}
+ dc.appendChild(el('h3','予定を追加'));
+ const f=el('div',undefined,'fld');const ti=el('input');ti.placeholder='予定のタイトル';ti.style.flex='1';ti.style.minWidth='200px';
+ const s1=el('input');s1.type='time';const s2=el('input');s2.type='time';
+ const sc=el('select');for(const o of [['company','全社に表示'],['private','自分だけ']]){const op=el('option',o[1]);op.value=o[0];sc.appendChild(op)}
+ const ar=el('select');const o0=el('option','領域なし');o0.value='';ar.appendChild(o0);for(const a of S.areas)if(a.canView){const o=el('option',a.name);o.value=a.id;ar.appendChild(o)}
+ const out=el('div');
+ f.appendChild(ti);f.appendChild(s1);f.appendChild(el('span','〜'));f.appendChild(s2);f.appendChild(sc);f.appendChild(ar);
+ f.appendChild(btn('追加',async()=>{if(!ti.value.trim())return;const x=await post('/api/events',{title:ti.value,date:CAL.sel,startTime:s1.value||undefined,endTime:s2.value||undefined,scope:sc.value,areaId:ar.value||undefined});if(!x.ok){out.replaceChildren(el('p','追加できませんでした(時刻を確認してください): '+(x.body.error||x.status),'bad'));return}render()}));
+ dc.appendChild(f);dc.appendChild(out);m.appendChild(dc)}
 /* ---------- ファイル ---------- */
 function pageFiles(m){
  m.appendChild(el('h1','ファイル'));m.appendChild(el('p','保存先に指定したフォルダの中の資料を、全員が同じ入口から探せます。','sub'));
@@ -215,13 +306,13 @@ async function pageSettings(m){
  ac.appendChild(ev.length?table(['日時','出来事','詳細'],ev.map((e)=>[fmt(e.ts),e.event,Object.entries(e).filter((kv)=>!['ts','event','tenant_id'].includes(kv[0])).map((kv)=>kv[0]+'='+kv[1]).join(' ')])):el('p','まだありません。','mut'))}
 
 /* ---------- 準備中 ---------- */
-const SOON={tasks:['タスク','担当・期限つきの仕事の管理。現在は「成果物」の承認待ちが「今日やること」に出ます。'],calendar:['カレンダー','予定の共有。準備中です。'],projects:['プロジェクト','案件ごとの資料・タスクのまとまり。準備中です。'],knowledge:['ナレッジ','社内の知識の蓄積。現在は「ファイル」で保存先の資料を探せます。'],automation:['自動化','定型業務の自動化。AI の無人実行は、契約条件と費用上限を確認するまで行いません。']};
+const SOON={projects:['プロジェクト','案件ごとの資料・タスクのまとまり。準備中です。'],knowledge:['ナレッジ','社内の知識の蓄積。現在は「ファイル」で保存先の資料を探せます。'],automation:['自動化','定型業務の自動化。AI の無人実行は、契約条件と費用上限を確認するまで行いません。']};
 function pageSoon(m,k){const s=SOON[k]||['準備中','準備中です。'];m.appendChild(el('h1',s[0]));m.appendChild(el('p','準備中','sub'));m.appendChild(card('',el('p',s[1])))}
 
 /* ---------- ルーティング ---------- */
 async function render(){const r=route();renderSide();const m=$('main');m.replaceChildren();
  try{
-  if(r==='home')pageHome(m);else if(r.startsWith('area/'))await pageArea(m,r.slice(5));else if(r==='files')pageFiles(m);else if(r==='artifacts')pageArtifacts(m);else if(r==='apps')pageApps(m);
+  if(r==='home')pageHome(m);else if(r.startsWith('area/'))await pageArea(m,r.slice(5));else if(r==='tasks')await pageTasks(m);else if(r==='calendar')await pageCalendar(m);else if(r==='files')pageFiles(m);else if(r==='artifacts')pageArtifacts(m);else if(r==='apps')pageApps(m);
   else if(r==='connect')pageConnect(m);else if(r==='team')await pageTeam(m);else if(r==='settings')await pageSettings(m);else if(r.startsWith('soon/'))pageSoon(m,r.slice(5));else pageHome(m)
  }catch(e){if(String(e.message)!=='unauthorized')m.appendChild(el('p','表示できませんでした。再読み込みしてください。','bad'))}
  window.scrollTo(0,0)}

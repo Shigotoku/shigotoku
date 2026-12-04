@@ -37,6 +37,25 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
     });
 
+    it('領域の閲覧設定・タスク・予定: テナントごとに分かれ、保存・更新・削除できる', async () => {
+      await repo.putAreaAcl({ tenantId: T1, areaId: 'labor', folderId: `L-${run}`, restricted: true, allowedUserIds: ['a'], updatedBy: 'u', updatedAt: '2026-12-04T00:00:00Z' });
+      expect((await repo.listAreaAcls(T1)).map((a) => a.areaId)).toContain('labor');
+      expect(await repo.listAreaAcls(T2)).toEqual([]);
+      const task = { id: `task-${run}`, tenantId: T1, title: 'x', assigneeId: 'a', createdBy: 'a', status: 'open' as const, createdAt: '2026-12-04T00:00:00Z' };
+      await repo.putTask(task);
+      expect((await repo.getTask(T1, task.id))?.title).toBe('x');
+      expect(await repo.getTask(T2, task.id)).toBeNull();
+      await repo.putTask({ ...task, status: 'done', doneAt: '2026-12-04T01:00:00Z' });
+      expect((await repo.listTasks(T1)).find((t) => t.id === task.id)?.status).toBe('done');
+      await repo.deleteTask(T1, task.id);
+      expect(await repo.getTask(T1, task.id)).toBeNull();
+      const ev = { id: `evt-${run}`, tenantId: T1, title: 'e', date: '2026-12-05', createdBy: 'a', scope: 'company' as const };
+      await repo.putEvent(ev);
+      expect((await repo.getEvent(T1, ev.id))?.date).toBe('2026-12-05');
+      expect(await repo.listEvents(T2)).toEqual([]);
+      await repo.deleteEvent(T1, ev.id);
+      expect(await repo.getEvent(T1, ev.id)).toBeNull();
+    });
     it('grant: 保存・取得・利用者ごとの一覧・失効の反映', async () => {
       const g = { id: `g-${run}`, tenantId: T1, userId: `u-${run}`, clientId: 'c', clientName: 'ChatGPT', scopes: ['files:read' as const], createdAt: '2026-12-03T00:00:00Z' };
       await repo.putGrant(g);

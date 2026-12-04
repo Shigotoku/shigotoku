@@ -222,6 +222,182 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     res.json({ status: 'ok' });
   });
 
+  // --- 領域ごとの閲覧制限 ---
+  // 領域に結び付けたフォルダ配下は、restricted のとき owner/admin と許可されたメンバーだけが見える。
+  // 制限は保存先(ストレージ)の層で効かせる: 画面・検索・MCP(AI)のどの経路でも、見えない領域は『存在しない』ものとして扱う。
+  const isAdmin = (u: User) => u.role === 'owner' || u.role === 'admin';
+  const areaView = async (user: User) => {
+    const acls = new Map((await deps.repo.listAreaAcls(user.tenantId)).map((a) => [a.areaId, a]));
+    const info = AREA_CATALOG.map((c) => {
+      const acl = acls.get(c.id);
+      const restricted = acl ? acl.restricted : c.sensitive;
+      const canView = !restricted || isAdmin(user) || (acl?.allowedUserIds ?? []).includes(user.id);
+      return { catalog: c, acl, restricted, canView };
+    });
+    const hiddenFolders = info.filter((i) => !i.canView && i.acl?.folderId).map((i) => i.acl!.folderId!);
+    return { info, hiddenFolders, canViewArea: (id?: string) => !id || (info.find((i) => i.catalog.id === id)?.canView ?? false) };
+  };
+  /** そのユーザーが見てよい範囲のストレージ。制限が必要なのに対応していない保存先では、安全側に倒して使わせない */
+  const storageFor = async (user: User, binding: DriveBinding, rootOverride?: string): Promise<WritableStorage> => {
+    const base = await deps.resolveStorage(rootOverride ? { ...binding, rootFolderId: rootOverride } : binding);
+    const { hiddenFolders } = await areaView(user);
+    if (hiddenFolders.length === 0) return base;
+    if (!base.withHidden) throw new Error('この保存先は領域ごとの閲覧制限に対応していません');
+    return base.withHidden(hiddenFolders);
+  };
+  const FOLDER_ID = /^[A-Za-z0-9_-]{2,128}$/;
+  app.post('/api/areas/:id/settings', express.json(), async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const area = AREA_CATALOG.find((a) => a.id === req.params.id);
+    if (!area) return void res.status(404).json({ error: 'not_found' });
+    const b = req.body ?? {};
+    const folderId = b.folderId === null || b.folderId === '' || b.folderId === undefined ? undefined : String(b.folderId).trim();
+    if (folderId !== undefined && !FOLDER_ID.test(folderId)) return void res.status(400).json({ error: 'INVALID' });
+    if (typeof b.restricted !== 'boolean' || !Array.isArray(b.allowedUserIds) || b.allowedUserIds.length > 500) return void res.status(400).json({ error: 'INVALID' });
+    const members = new Map((await deps.repo.listUsers(user.tenantId)).filter((u) => u.status === 'active').map((u) => [u.id, u]));
+    const allowed: string[] = [...new Set<string>((b.allowedUserIds as unknown[]).map(String))];
+    if (allowed.some((id) => !members.has(id))) return void res.status(400).json({ error: 'INVALID_MEMBER' });
+    const others = (await deps.repo.listAreaAcls(user.tenantId)).filter((a) => a.areaId !== area.id);
+    if (folderId && others.some((a) => a.folderId === folderId)) return void res.status(409).json({ error: 'folder_in_use' });
+    if (folderId) {
+      const binding = await resolveBinding(deps.repo, user.id, user.tenantId);
+      if (!binding) return void res.status(409).json({ error: 'drive_not_connected' });
+      try {
+        const st = await deps.resolveStorage(binding);
+        await st.stat(folderId); // 保存先の範囲内にあることを確認(範囲外・存在しないは区別しない)
+      } catch {
+        return void res.status(400).json({ error: 'folder_not_found' });
+      }
+    }
+    await deps.repo.putAreaAcl({ tenantId: user.tenantId, areaId: area.id, folderId, restricted: b.restricted, allowedUserIds: allowed, updatedBy: user.id, updatedAt: new Date().toISOString() });
+    audit({ event: 'area_settings_updated', user_id: user.id, tenant_id: user.tenantId, area_id: area.id, restricted: b.restricted, allowed: allowed.length, has_folder: Boolean(folderId) });
+    res.json({ status: 'ok' });
+  });
+
+  // --- タスク・予定(OS 内の機能。AI にも将来つなぐ) ---
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const validDate = (v: unknown): v is string => typeof v === 'string' && DATE_RE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+  const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+  const memberOf = async (tenantId: string, id: string) => {
+    const u = await deps.repo.getUser(id);
+    return u && u.tenantId === tenantId && u.status === 'active' ? u : null;
+  };
+  const userOf = async (req: express.Request, res: express.Response, write = false) => {
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.status(401).json({ error: 'unauthorized' });
+    if (write && req.headers['x-requested-with'] !== 'shigotoku') return void res.status(403).json({ error: 'forbidden' });
+    return user;
+  };
+  app.get('/api/people', async (req, res) => {
+    const user = await userOf(req, res);
+    if (!user) return;
+    const users = (await deps.repo.listUsers(user.tenantId)).filter((u) => u.status === 'active');
+    res.json({ people: users.map((u) => ({ id: u.id, email: u.email })) });
+  });
+  app.get('/api/tasks', async (req, res) => {
+    const user = await userOf(req, res);
+    if (!user) return;
+    const view = await areaView(user);
+    const all = req.query.scope === 'all' && isAdmin(user);
+    const items = (await deps.repo.listTasks(user.tenantId)).filter((t) => (all || t.assigneeId === user.id || t.createdBy === user.id) && view.canViewArea(t.areaId));
+    items.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
+    res.json({ tasks: items });
+  });
+  app.post('/api/tasks', express.json(), async (req, res) => {
+    const user = await userOf(req, res, true);
+    if (!user) return;
+    const b = req.body ?? {};
+    const title = text(b.title, 200);
+    if (!title) return void res.status(400).json({ error: 'INVALID' });
+    if (b.dueDate !== undefined && b.dueDate !== null && b.dueDate !== '' && !validDate(b.dueDate)) return void res.status(400).json({ error: 'INVALID' });
+    const assigneeId = b.assigneeId ? String(b.assigneeId) : user.id;
+    if (!(await memberOf(user.tenantId, assigneeId))) return void res.status(400).json({ error: 'INVALID_MEMBER' });
+    const areaId = b.areaId ? String(b.areaId) : undefined;
+    if (areaId && !AREA_CATALOG.some((a) => a.id === areaId)) return void res.status(400).json({ error: 'INVALID' });
+    if (!(await areaView(user)).canViewArea(areaId)) return void res.status(403).json({ error: 'forbidden' });
+    const task = { id: newId('task'), tenantId: user.tenantId, title, notes: text(b.notes, 2000) || undefined, assigneeId, createdBy: user.id, dueDate: b.dueDate || undefined, status: 'open' as const, areaId, createdAt: new Date().toISOString() };
+    await deps.repo.putTask(task);
+    audit({ event: 'task_created', user_id: user.id, tenant_id: user.tenantId, task_id: task.id });
+    res.status(201).json({ task });
+  });
+  app.post('/api/tasks/:id', express.json(), async (req, res) => {
+    const user = await userOf(req, res, true);
+    if (!user) return;
+    const t = await deps.repo.getTask(user.tenantId, String(req.params.id));
+    const involved = t && (t.assigneeId === user.id || t.createdBy === user.id || isAdmin(user));
+    if (!t || !involved || !(await areaView(user)).canViewArea(t.areaId)) return void res.status(404).json({ error: 'not_found' });
+    const b = req.body ?? {};
+    const next = { ...t };
+    if (b.status !== undefined) {
+      if (b.status !== 'open' && b.status !== 'done') return void res.status(400).json({ error: 'INVALID' });
+      next.status = b.status;
+      next.doneAt = b.status === 'done' ? new Date().toISOString() : undefined;
+    }
+    if (b.title !== undefined) {
+      const title = text(b.title, 200);
+      if (!title) return void res.status(400).json({ error: 'INVALID' });
+      next.title = title;
+    }
+    if (b.dueDate !== undefined) {
+      if (b.dueDate && !validDate(b.dueDate)) return void res.status(400).json({ error: 'INVALID' });
+      next.dueDate = b.dueDate || undefined;
+    }
+    if (b.assigneeId !== undefined) {
+      if (!(await memberOf(user.tenantId, String(b.assigneeId)))) return void res.status(400).json({ error: 'INVALID_MEMBER' });
+      next.assigneeId = String(b.assigneeId);
+    }
+    await deps.repo.putTask(next);
+    audit({ event: 'task_updated', user_id: user.id, tenant_id: user.tenantId, task_id: t.id, status: next.status });
+    res.json({ task: next });
+  });
+  app.post('/api/tasks/:id/delete', async (req, res) => {
+    const user = await userOf(req, res, true);
+    if (!user) return;
+    const t = await deps.repo.getTask(user.tenantId, String(req.params.id));
+    if (!t || (t.createdBy !== user.id && !isAdmin(user)) || !(await areaView(user)).canViewArea(t.areaId)) return void res.status(404).json({ error: 'not_found' });
+    await deps.repo.deleteTask(user.tenantId, t.id);
+    audit({ event: 'task_deleted', user_id: user.id, tenant_id: user.tenantId, task_id: t.id });
+    res.json({ status: 'deleted' });
+  });
+  app.get('/api/events', async (req, res) => {
+    const user = await userOf(req, res);
+    if (!user) return;
+    const from = validDate(req.query.from) ? req.query.from : '0000-01-01';
+    const to = validDate(req.query.to) ? req.query.to : '9999-12-31';
+    const view = await areaView(user);
+    const items = (await deps.repo.listEvents(user.tenantId)).filter((e) => e.date >= from && e.date <= to && (e.scope === 'company' || e.createdBy === user.id) && view.canViewArea(e.areaId));
+    items.sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''));
+    res.json({ events: items });
+  });
+  app.post('/api/events', express.json(), async (req, res) => {
+    const user = await userOf(req, res, true);
+    if (!user) return;
+    const b = req.body ?? {};
+    const title = text(b.title, 200);
+    if (!title || !validDate(b.date)) return void res.status(400).json({ error: 'INVALID' });
+    const startTime = b.startTime || undefined;
+    const endTime = b.endTime || undefined;
+    if ((startTime && !TIME_RE.test(startTime)) || (endTime && (!startTime || !TIME_RE.test(endTime) || endTime < startTime))) return void res.status(400).json({ error: 'INVALID' });
+    const scope = b.scope === 'private' ? 'private' : 'company';
+    const areaId = b.areaId ? String(b.areaId) : undefined;
+    if (areaId && !AREA_CATALOG.some((a) => a.id === areaId)) return void res.status(400).json({ error: 'INVALID' });
+    if (!(await areaView(user)).canViewArea(areaId)) return void res.status(403).json({ error: 'forbidden' });
+    const event = { id: newId('evt'), tenantId: user.tenantId, title, date: b.date, startTime, endTime, notes: text(b.notes, 2000) || undefined, createdBy: user.id, scope: scope as 'company' | 'private', areaId };
+    await deps.repo.putEvent(event);
+    audit({ event: 'event_created', user_id: user.id, tenant_id: user.tenantId, event_id: event.id });
+    res.status(201).json({ event });
+  });
+  app.post('/api/events/:id/delete', async (req, res) => {
+    const user = await userOf(req, res, true);
+    if (!user) return;
+    const e = await deps.repo.getEvent(user.tenantId, String(req.params.id));
+    if (!e || (e.createdBy !== user.id && !isAdmin(user)) || (e.scope === 'private' && e.createdBy !== user.id) || !(await areaView(user)).canViewArea(e.areaId)) return void res.status(404).json({ error: 'not_found' });
+    await deps.repo.deleteEvent(user.tenantId, e.id);
+    audit({ event: 'event_deleted', user_id: user.id, tenant_id: user.tenantId, event_id: e.id });
+    res.json({ status: 'deleted' });
+  });
   // --- ファイル検索・プレビュー(画面用。MCP と同じ ScopedStorage = 許可されたフォルダの中だけ。本文はテキストとして返す) ---
   const docUser = async (req: express.Request, res: express.Response) => {
     const user = await deps.identity.currentUser(req);
@@ -229,7 +405,16 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     if (!limiter.allow(`ui:${user.id}`)) return void res.status(429).json({ error: 'rate_limited' });
     const binding = await resolveBinding(deps.repo, user.id, user.tenantId);
     if (!binding) return void res.status(409).json({ error: 'drive_not_connected' });
-    return { user, storage: await deps.resolveStorage(binding) };
+    const areaId = typeof req.query.area === 'string' ? req.query.area : undefined;
+    let root: string | undefined;
+    if (areaId) {
+      const v = await areaView(user);
+      const a = v.info.find((i) => i.catalog.id === areaId);
+      if (!a) return void res.status(404).json({ error: 'not_found' });
+      if (!a.canView) return void res.status(403).json({ error: 'forbidden' });
+      root = a.acl?.folderId;
+    }
+    return { user, storage: await storageFor(user, binding, root) };
   };
   app.get('/api/documents/search', async (req, res) => {
     const ctx = await docUser(req, res);
@@ -272,13 +457,24 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   app.get('/api/areas', async (req, res) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
-    res.json({ areas: AREA_CATALOG });
+    const v = await areaView(user);
+    const admin = isAdmin(user);
+    res.json({
+      areas: v.info.map((i) => ({
+        ...i.catalog,
+        restricted: i.restricted,
+        canView: i.canView,
+        folderConfigured: Boolean(i.acl?.folderId),
+        ...(admin ? { folderId: i.acl?.folderId ?? null, allowedUserIds: i.acl?.allowedUserIds ?? [] } : {}),
+      })),
+    });
   });
   app.get('/api/me', async (req, res) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
     const [tenant, binding] = await Promise.all([deps.repo.getTenant(user.tenantId), resolveBinding(deps.repo, user.id, user.tenantId)]);
     res.json({
+      id: user.id,
       email: user.email,
       role: user.role,
       tenantName: tenant?.name ?? '',
@@ -325,7 +521,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     try {
       const binding = await resolveBinding(deps.repo, user.id, user.tenantId);
       if (!binding) return void res.status(409).json({ error: 'drive_not_connected' });
-      const a = await approveArtifact({ repo: deps.repo, storage: await deps.resolveStorage(binding), user }, String(req.params.id));
+      const a = await approveArtifact({ repo: deps.repo, storage: await storageFor(user, binding), user }, String(req.params.id));
       audit({ event: 'artifact_approved', user_id: user.id, tenant_id: user.tenantId, artifact_id: a.artifactId });
       res.json({ status: 'approved', state: a.state, approvedVersion: a.approvedVersion });
     } catch (e) {
@@ -402,7 +598,9 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
       return void res.status(409).json({ error: 'drive_not_connected' });
     }
     void deps.repo.putGrant({ ...grant, lastUsedAt: new Date().toISOString() });
-    const storage = await deps.resolveStorage(binding);
+    const mcpUser = await deps.repo.getUser(x.userId);
+    if (!mcpUser || mcpUser.status !== 'active') return void res.status(401).json({ error: 'unauthorized' });
+    const storage = await storageFor(mcpUser, binding);
     const subject = `${x.userId}@${x.tenantId}`;
 
     const mcp = createMcpServer({

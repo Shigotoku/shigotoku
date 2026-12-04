@@ -985,3 +985,134 @@ describe('仕事の領域(/api/areas)', () => {
     }
   });
 });
+describe('領域ごとの閲覧制限(労務などの機微な資料)', () => {
+  const H = (u: string) => ({ cookie: `sgk_dev_user=${u}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json' });
+  const setArea = (u: string, id: string, body: unknown) => fetch(`${base}/api/areas/${id}/settings`, { method: 'POST', headers: H(u), body: JSON.stringify(body) });
+  const search = async (u: string, q: string, area = '') => ((await (await fetch(`${base}/api/documents/search?q=${encodeURIComponent(q)}${area}`, { headers: H(u) })).json()) as { results: Array<{ id: string }> }).results.map((r) => r.id);
+  beforeEach(() => {
+    drive = new MemoryDriveClient(structuredClone([
+      ...nodes,
+      { id: 'F_labor', name: '労務', mimeType: FOLDER, parents: ['R1'] },
+      { id: 'F_sub', name: '給与', mimeType: FOLDER, parents: ['F_labor'] },
+      { id: 'pay1', name: '給与明細まとめ', mimeType: 'text/markdown', parents: ['F_sub'], content: '# 給与\n個人情報' },
+      { id: 'rule1', name: '就業規則', mimeType: 'text/markdown', parents: ['F_labor'], content: '# 規則' },
+      { id: 'F_sales', name: '営業', mimeType: FOLDER, parents: ['R1'] },
+      { id: 'prop1', name: '提案書', mimeType: 'text/markdown', parents: ['F_sales'], content: '# 提案' },
+    ]));
+  });
+  it('設定前は全員に見える。設定すると許可されていないメンバーには検索・読取とも存在しないものになる(階層の下も)', async () => {
+    expect(await search('u3', '給与明細')).toContain('pay1');
+    expect((await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] })).status).toBe(200);
+    expect(await search('u3', '給与明細')).toEqual([]);
+    expect(await search('u3', '就業規則')).toEqual([]);
+    expect((await fetch(`${base}/api/documents/pay1`, { headers: H('u3') })).status).toBe(404);
+    expect((await fetch(`${base}/api/documents/F_sub`, { headers: H('u3') })).status).toBe(404);
+    expect(await search('u3', '提案書')).toContain('prop1'); // 他の領域は見える
+    expect(await search('u1', '給与明細')).toContain('pay1'); // owner/admin は見える
+    expect((await fetch(`${base}/api/documents/search?q=%E7%B5%A6%E4%B8%8E&area=labor`, { headers: H('u3') })).status).toBe(403);
+  });
+  it('許可したメンバーだけ見える。許可を外すと再び見えない', async () => {
+    await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: ['u3'] });
+    expect(await search('u3', '給与明細')).toContain('pay1');
+    expect(await search('u3', '給与明細', '&area=labor')).toContain('pay1');
+    await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] });
+    expect(await search('u3', '給与明細')).toEqual([]);
+  });
+  it('AI(MCP)経由でも同じ制限: 検索・読取・保存先の指定ができない', async () => {
+    await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] });
+    const c = await connect('u3', { write: true, name: 'ChatGPT' });
+    const s = await call(c.access, 'search_documents', { query: '給与明細' });
+    expect(s.body.data.results).toHaveLength(0);
+    expect((await call(c.access, 'read_document', { document_id: 'pay1' })).isError).toBe(true);
+    const owner = await connect('u1', { name: 'Cursor' });
+    expect((await call(owner.access, 'read_document', { document_id: 'pay1' })).isError).toBe(false);
+  });
+  it('制限を外す(restricted: false)と全員に見える。機微な領域は設定がない間も既定は制限(フォルダ設定後すぐ効く)', async () => {
+    await setArea('u1', 'labor', { folderId: 'F_labor', restricted: false, allowedUserIds: [] });
+    expect(await search('u3', '給与明細')).toContain('pay1');
+    const a = (await (await fetch(`${base}/api/areas`, { headers: H('u3') })).json()) as { areas: Array<{ id: string; restricted: boolean; canView: boolean; folderId?: string }> };
+    expect(a.areas.find((x) => x.id === 'accounting')).toMatchObject({ restricted: true, canView: false }); // 未設定でも機微な領域は既定で制限
+    expect(a.areas.find((x) => x.id === 'sales')).toMatchObject({ restricted: false, canView: true });
+    expect(a.areas.every((x) => x.folderId === undefined)).toBe(true); // 一般メンバーにフォルダ ID は返さない
+  });
+  it('設定できるのは owner/admin だけ。範囲外のフォルダ・他テナントのメンバー・重複するフォルダ・CSRF なしは拒否', async () => {
+    expect((await setArea('u3', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] })).status).toBe(403);
+    expect((await setArea('u1', 'labor', { folderId: 'R2', restricted: true, allowedUserIds: [] })).status).toBe(400); // 他テナントのルート
+    expect((await setArea('u1', 'labor', { folderId: 'nonexistent', restricted: true, allowedUserIds: [] })).status).toBe(400);
+    expect((await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: ['u2'] })).status).toBe(400); // 他テナント
+    expect((await setArea('u1', 'nope', { restricted: true, allowedUserIds: [] })).status).toBe(404);
+    expect((await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] })).status).toBe(200);
+    expect((await setArea('u1', 'hr', { folderId: 'F_labor', restricted: true, allowedUserIds: [] })).status).toBe(409);
+    expect((await fetch(`${base}/api/areas/labor/settings`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'content-type': 'application/json' }, body: '{}' })).status).toBe(403);
+  });
+  it('制限された領域に紐づくタスク・予定も見えない', async () => {
+    await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] });
+    const mk = await fetch(`${base}/api/tasks`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ title: '給与改定の確認', areaId: 'labor', assigneeId: 'u3' }) });
+    expect(mk.status).toBe(201);
+    expect(((await (await fetch(`${base}/api/tasks`, { headers: H('u3') })).json()) as { tasks: unknown[] }).tasks).toHaveLength(0);
+    expect((await fetch(`${base}/api/tasks`, { method: 'POST', headers: H('u3'), body: JSON.stringify({ title: 'x', areaId: 'labor' }) })).status).toBe(403);
+  });
+});
+
+describe('タスク', () => {
+  const H = (u: string) => ({ cookie: `sgk_dev_user=${u}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json' });
+  const post = (u: string, path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: 'POST', headers: H(u), body: JSON.stringify(body) });
+  const list = async (u: string, q = '') => ((await (await fetch(`${base}/api/tasks${q}`, { headers: H(u) })).json()) as { tasks: Array<{ id: string; title: string; status: string; assigneeId: string }> }).tasks;
+  it('作成 → 自分の一覧 → 完了 → 元に戻す → 削除。未ログイン・CSRF・不正入力は拒否', async () => {
+    expect((await fetch(`${base}/api/tasks`)).status).toBe(401);
+    expect((await fetch(`${base}/api/tasks`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'content-type': 'application/json' }, body: '{"title":"a"}' })).status).toBe(403);
+    expect((await post('u1', '/api/tasks', { title: '' })).status).toBe(400);
+    expect((await post('u1', '/api/tasks', { title: 'a', dueDate: '2026-02-30' })).status).toBe(400); // 存在しない日付
+    expect((await post('u1', '/api/tasks', { title: 'a', assigneeId: 'u2' })).status).toBe(400); // 他テナントの人には割り当てられない
+    const r = await post('u1', '/api/tasks', { title: '請求書を送る', dueDate: '2026-12-05', areaId: 'accounting' });
+    expect(r.status).toBe(201);
+    const id = (await r.json()).task.id as string;
+    expect((await list('u1')).map((t) => t.title)).toEqual(['請求書を送る']);
+    expect((await (await post('u1', `/api/tasks/${id}`, { status: 'done' })).json()).task.doneAt).toBeTruthy();
+    expect((await list('u1'))[0]!.status).toBe('done');
+    await post('u1', `/api/tasks/${id}`, { status: 'open' });
+    expect((await post('u1', `/api/tasks/${id}`, { status: 'weird' })).status).toBe(400);
+    expect((await post('u1', `/api/tasks/${id}/delete`)).status).toBe(200);
+    expect(await list('u1')).toEqual([]);
+  });
+  it('他人のタスクは見えず操作できない(管理者の全体表示を除く)。他テナントからは存在しない', async () => {
+    const id = (await (await post('u1', '/api/tasks', { title: '内緒のタスク', assigneeId: 'u1' })).json()).task.id as string;
+    expect(await list('u3')).toEqual([]);
+    expect((await post('u3', `/api/tasks/${id}`, { status: 'done' })).status).toBe(404);
+    expect((await post('u2', `/api/tasks/${id}`, { status: 'done' })).status).toBe(404);
+    expect((await post('u3', `/api/tasks/${id}/delete`)).status).toBe(404);
+    expect(await list('u3', '?scope=all')).toEqual([]); // member は all を指定しても広がらない
+    await post('u3', '/api/tasks', { title: 'u3 のタスク' });
+    expect((await list('u1', '?scope=all')).map((t) => t.title).sort()).toEqual(['u3 のタスク', '内緒のタスク']);
+    expect((await list('u1')).map((t) => t.title)).toEqual(['内緒のタスク']);
+    // 割り当てられた人は完了にできる
+    const id2 = (await (await post('u1', '/api/tasks', { title: '依頼', assigneeId: 'u3' })).json()).task.id as string;
+    expect((await post('u3', `/api/tasks/${id2}`, { status: 'done' })).status).toBe(200);
+  });
+});
+
+describe('予定(カレンダー)', () => {
+  const H = (u: string) => ({ cookie: `sgk_dev_user=${u}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json' });
+  const post = (u: string, path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: 'POST', headers: H(u), body: JSON.stringify(body) });
+  const list = async (u: string, q = '') => ((await (await fetch(`${base}/api/events${q}`, { headers: H(u) })).json()) as { events: Array<{ id: string; title: string }> }).events;
+  it('全社の予定は全員に、個人の予定は作成者だけに見える。期間で絞れる。他テナントには見えない', async () => {
+    expect((await post('u1', '/api/events', { title: '全社会議', date: '2026-12-10', startTime: '10:00', endTime: '11:00' })).status).toBe(201);
+    expect((await post('u1', '/api/events', { title: '個人の予定', date: '2026-12-10', scope: 'private' })).status).toBe(201);
+    expect((await post('u1', '/api/events', { title: '来月', date: '2027-01-05' })).status).toBe(201);
+    expect((await list('u1', '?from=2026-12-01&to=2026-12-31')).map((e) => e.title).sort()).toEqual(['個人の予定', '全社会議'].sort());
+    expect((await list('u3', '?from=2026-12-01&to=2026-12-31')).map((e) => e.title)).toEqual(['全社会議']);
+    expect(await list('u2')).toEqual([]);
+  });
+  it('不正な日付・時刻・終了が開始より前は拒否。削除は作成者か管理者だけ', async () => {
+    expect((await post('u1', '/api/events', { title: 'a', date: '2026-13-01' })).status).toBe(400);
+    expect((await post('u1', '/api/events', { title: 'a', date: '2026-12-01', startTime: '25:00' })).status).toBe(400);
+    expect((await post('u1', '/api/events', { title: 'a', date: '2026-12-01', startTime: '10:00', endTime: '09:00' })).status).toBe(400);
+    expect((await post('u1', '/api/events', { title: 'a', date: '2026-12-01', endTime: '09:00' })).status).toBe(400);
+    const id = (await (await post('u3', '/api/events', { title: 'u3 の予定', date: '2026-12-02' })).json()).event.id as string;
+    expect((await post('u2', `/api/events/${id}/delete`)).status).toBe(404);
+    const priv = (await (await post('u3', '/api/events', { title: 'u3 個人', date: '2026-12-02', scope: 'private' })).json()).event.id as string;
+    expect((await post('u1', `/api/events/${priv}/delete`)).status).toBe(404); // 管理者でも他人の個人予定は消せない
+    expect((await post('u1', `/api/events/${id}/delete`)).status).toBe(200); // 全社予定は管理者が削除できる
+    expect((await post('u3', `/api/events/${priv}/delete`)).status).toBe(200);
+  });
+});

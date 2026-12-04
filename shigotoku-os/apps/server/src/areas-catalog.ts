@@ -2,8 +2,8 @@
  * 仕事の領域(労務・会計・人事 など)。全社員が「領域」から資料と AI への依頼にたどり着けるようにするための入口。
  * - keywords は、保存先フォルダ内の資料を探す語(資料名・本文の検索)。フォルダ構成の規約が決まるまでの暫定。
  * - prompts は、ChatGPT / Cursor(OS に接続済み)へ貼る依頼文のひな形。
- * - sensitive が true の領域は、個人情報・機微情報を含みやすい。現状は保存先フォルダ全体が全員に見える
- *   (領域ごとの閲覧制限は未実装)ため、画面にその旨を明示する。
+ * - sensitive が true の領域は、個人情報・機微情報を含みやすい。フォルダ未設定の間は保存先全体が見える
+ *   sensitive の領域は、フォルダを設定すると初期状態で『閲覧を制限』になる(owner/admin と許可したメンバーだけ)。
  */
 export interface CatalogArea {
   id: string;
@@ -11,12 +11,20 @@ export interface CatalogArea {
   tagline: string;
   keywords: string[];
   prompts: string[];
+  /** この領域の業務。appId があれば、その業務はシゴトクのアプリ(アプリ画面の id)につながる */
+  duties: Array<{ name: string; detail: string; appId?: string }>;
   sensitive: boolean;
 }
 
 export const AREA_CATALOG: readonly CatalogArea[] = [
   {
     id: 'labor',
+    duties: [
+      { name: '勤怠管理', detail: '打刻の確認・残業の把握' },
+      { name: '給与計算', detail: '給与・賞与の資料' },
+      { name: '社会保険・手続き', detail: '入退社・育休などの手続き' },
+      { name: '就業規則', detail: '規程の確認と改定' },
+    ],
     name: '労務',
     tagline: '勤怠・給与・社会保険・就業規則',
     keywords: ['勤怠', '給与', '就業規則', '社会保険'],
@@ -29,6 +37,11 @@ export const AREA_CATALOG: readonly CatalogArea[] = [
   },
   {
     id: 'accounting',
+    duties: [
+      { name: '経費精算', detail: '申請ルールと精算' },
+      { name: '請求・入金', detail: '請求書の発行と確認' },
+      { name: '月次・決算', detail: '月次資料と決算の準備' },
+    ],
     name: '会計',
     tagline: '経費・請求・月次・決算',
     keywords: ['経費', '請求書', '月次', '決算'],
@@ -41,6 +54,11 @@ export const AREA_CATALOG: readonly CatalogArea[] = [
   },
   {
     id: 'hr',
+    duties: [
+      { name: '採用', detail: '求人・面接・選考' },
+      { name: '評価・育成', detail: '評価制度と研修' },
+      { name: '組織', detail: '組織図・配置' },
+    ],
     name: '人事',
     tagline: '採用・評価・研修・組織',
     keywords: ['採用', '評価', '研修', '面接'],
@@ -53,6 +71,11 @@ export const AREA_CATALOG: readonly CatalogArea[] = [
   },
   {
     id: 'sales',
+    duties: [
+      { name: '提案・見積', detail: '提案書と見積書' },
+      { name: '顧客対応', detail: '議事録とフォロー' },
+      { name: 'SNS管理', detail: '投稿づくり・予約・分析(バジット)', appId: 'buzzit' },
+    ],
     name: '営業',
     tagline: '提案・見積・顧客対応',
     keywords: ['提案', '見積', '顧客'],
@@ -64,6 +87,10 @@ export const AREA_CATALOG: readonly CatalogArea[] = [
   },
   {
     id: 'general',
+    duties: [
+      { name: '規程・稟議', detail: '社内規程と承認の記録' },
+      { name: '契約', detail: '契約書の確認と保管' },
+    ],
     name: '総務・法務',
     tagline: '規程・契約・稟議',
     keywords: ['規程', '契約', '稟議'],

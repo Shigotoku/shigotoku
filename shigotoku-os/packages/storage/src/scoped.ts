@@ -42,6 +42,7 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
   private readonly maxFolders: number;
   private readonly now: () => number;
   private folderCache: { ids: string[]; at: number } | null = null;
+  private hidden: ReadonlySet<string> = new Set();
 
   constructor(client: DriveClient, opts: ScopedOptions) {
     if (!opts.rootId) throw new Error('rootId is required');
@@ -51,6 +52,17 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
     this.maxDepth = opts.maxDepth ?? 20;
     this.maxFolders = opts.maxFolders ?? 500;
     this.now = opts.now ?? Date.now;
+  }
+
+  /**
+   * 指定フォルダ配下を『存在しない』ものとして扱う複製を返す(領域ごとの閲覧制限用)。
+   * 検索から除外し、read / stat / create / update も NOT_FOUND になる。元のインスタンスは変えない。
+   */
+  withHidden(folderIds: readonly string[]): this {
+    const c = Object.create(this) as this;
+    c.hidden = new Set([...this.hidden, ...folderIds]);
+    c.folderCache = null;
+    return c;
   }
 
   async search(query: string, limit: number): Promise<ItemMeta[]> {
@@ -111,13 +123,18 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
 
   /** file がルート配下にあるか(祖先をたどって確認)。毎回検証し、結果を長期キャッシュしない */
   protected async isInScope(file: RawFile): Promise<boolean> {
-    if (file.id === this.rootId) return false; // ルート自身は読み取り対象外
+    if (file.id === this.rootId || this.hidden.has(file.id)) return false; // ルート自身・非表示は対象外
+    let inRoot = false;
     const visited = new Set<string>([file.id]);
     let frontier: string[] = file.parents ?? [];
     for (let depth = 0; depth < this.maxDepth && frontier.length > 0; depth++) {
       const next: string[] = [];
       for (const pid of frontier) {
-        if (pid === this.rootId) return true;
+        if (this.hidden.has(pid)) return false; // どの経路にも非表示の祖先があれば拒否
+        if (pid === this.rootId) {
+          inRoot = true;
+          continue;
+        }
         if (visited.has(pid)) continue;
         visited.add(pid);
         const parent = await this.client.getFile(pid);
@@ -125,7 +142,7 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
       }
       frontier = next;
     }
-    return false;
+    return inRoot;
   }
 
   private async listScopeFolders(): Promise<string[]> {
@@ -142,7 +159,7 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
       }
       frontier = [];
       for (const f of children) {
-        if (f.mimeType !== FOLDER || f.trashed || seen.has(f.id)) continue;
+        if (f.mimeType !== FOLDER || f.trashed || seen.has(f.id) || this.hidden.has(f.id)) continue;
         seen.add(f.id);
         ids.push(f.id);
         frontier.push(f.id);

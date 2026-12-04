@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Firestore, type DocumentData } from '@google-cloud/firestore';
-import { OsError, type Artifact, type OAuthKind, type DriveBinding, type Grant, type Operation, type Repository, type Tenant, type User } from './domain.ts';
+import { OsError, type Artifact, type AreaAcl, type CalendarEvent, type Task, type OAuthKind, type DriveBinding, type Grant, type Operation, type Repository, type Tenant, type User } from './domain.ts';
 
 /**
  * Firestore 実装(東京リージョン想定)。【エミュレータ未実行: 本 PC に Java/firebase-tools がないため、
@@ -11,6 +11,8 @@ import { OsError, type Artifact, type OAuthKind, type DriveBinding, type Grant, 
  *   tenants/{tid}/operations/{sha256(key)}  操作記録(冪等キーがそのまま索引)
  *   tenants/{tid}/artifacts/{artifactId}    成果物
  *   tenants/{tid}/usage/{period}            月次使用量
+ *   tenants/{tid}/areaAcls/{areaId}         領域の閲覧設定
+ *   tenants/{tid}/tasks/{id}, events/{id}   タスク・予定
  *   tenantBindings/{tid}               ワークスペース共有フォルダ
  *   folderClaims/{folderId}            フォルダの専有(他テナントによる取り違え登録を原子的に防ぐ)
  *   users/{uid}, bindings/{uid}, grants/{id}  ID だけで引く必要があるもの(tenantId を保持)
@@ -129,6 +131,36 @@ export class FirestoreRepository implements Repository {
   async listUsers(tenantId: string): Promise<User[]> {
     const q = await this.db.collection('users').where('tenantId', '==', tenantId).get();
     return q.docs.map((d) => d.data() as User);
+  }
+  async putAreaAcl(a: AreaAcl): Promise<void> {
+    await this.db.doc(`tenants/${a.tenantId}/areaAcls/${a.areaId}`).set(a as unknown as DocumentData);
+  }
+  async listAreaAcls(tenantId: string): Promise<AreaAcl[]> {
+    return (await this.db.collection(`tenants/${tenantId}/areaAcls`).get()).docs.map((d) => d.data() as AreaAcl);
+  }
+  async putTask(t: Task): Promise<void> {
+    await this.db.doc(`tenants/${t.tenantId}/tasks/${t.id}`).set(t as unknown as DocumentData);
+  }
+  async getTask(tenantId: string, id: string): Promise<Task | null> {
+    return this.read<Task>(`tenants/${tenantId}/tasks/${id}`);
+  }
+  async listTasks(tenantId: string): Promise<Task[]> {
+    return (await this.db.collection(`tenants/${tenantId}/tasks`).get()).docs.map((d) => d.data() as Task);
+  }
+  async deleteTask(tenantId: string, id: string): Promise<void> {
+    await this.db.doc(`tenants/${tenantId}/tasks/${id}`).delete();
+  }
+  async putEvent(e: CalendarEvent): Promise<void> {
+    await this.db.doc(`tenants/${e.tenantId}/events/${e.id}`).set(e as unknown as DocumentData);
+  }
+  async getEvent(tenantId: string, id: string): Promise<CalendarEvent | null> {
+    return this.read<CalendarEvent>(`tenants/${tenantId}/events/${id}`);
+  }
+  async listEvents(tenantId: string): Promise<CalendarEvent[]> {
+    return (await this.db.collection(`tenants/${tenantId}/events`).get()).docs.map((d) => d.data() as CalendarEvent);
+  }
+  async deleteEvent(tenantId: string, id: string): Promise<void> {
+    await this.db.doc(`tenants/${tenantId}/events/${id}`).delete();
   }
   async getUsage(tenantId: string, period: string): Promise<number> {
     const s = await this.db.doc(`tenants/${tenantId}/usage/${period}`).get();
