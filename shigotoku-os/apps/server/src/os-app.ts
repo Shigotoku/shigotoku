@@ -13,6 +13,7 @@ import { createMcpServer } from './tools.ts';
 
 /** ログイン済みユーザーの特定。本番は Google ログイン(REQ-DRV-009)で実装する。ここは差し替え点 */
 import { APP_CATALOG } from './apps-catalog.ts';
+import { AREA_CATALOG } from './areas-catalog.ts';
 import { appHtml } from './ui.ts';
 
 export interface IdentityProvider {
@@ -268,6 +269,11 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     res.json({ events: (recentAudit.get(user.tenantId) ?? []).slice(-100).reverse(), note: 'このインスタンスの直近のイベントです' });
   });
 
+  app.get('/api/areas', async (req, res) => {
+    const user = await deps.identity.currentUser(req);
+    if (!user) return void res.status(401).json({ error: 'unauthorized' });
+    res.json({ areas: AREA_CATALOG });
+  });
   app.get('/api/me', async (req, res) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });

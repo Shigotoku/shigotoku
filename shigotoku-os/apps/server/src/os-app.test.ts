@@ -792,7 +792,8 @@ describe('一般ユーザー向け画面(/app)', () => {
     expect(r1.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(r1.headers.get('cache-control')).toBe('no-store');
     const html = await r1.text();
-    expect(html).toContain('成果物ライブラリ');
+    expect(html).toContain('今日の仕事');
+    expect(html).toContain('労務');
     expect(html).toContain('準備中'); // 未実装機能は準備中と明示
     expect(html).not.toMatch(/innerHTML/); // データは textContent で描画(XSS 対策)
     expect(() => new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1]!)).not.toThrow(); // 画面の JS が構文エラーでないこと
@@ -968,5 +969,19 @@ describe('画面のファイル検索・プレビュー(許可フォルダの中
     repo.tenantBindings.delete('t1');
     repo.bindings.delete('u1');
     expect((await fetch(`${base}/api/documents/search?q=a`, { headers: H('u1') })).status).toBe(409);
+  });
+});
+
+describe('仕事の領域(/api/areas)', () => {
+  it('未ログイン 401。労務・会計・人事を含み、機微な領域は sensitive 印が付く', async () => {
+    expect((await fetch(`${base}/api/areas`)).status).toBe(401);
+    const r = (await (await fetch(`${base}/api/areas`, { headers: { cookie: 'sgk_dev_user=u1' } })).json()) as { areas: Array<{ id: string; sensitive: boolean; keywords: string[]; prompts: string[] }> };
+    const ids = r.areas.map((a) => a.id);
+    expect(ids).toEqual(expect.arrayContaining(['labor', 'accounting', 'hr']));
+    for (const id of ['labor', 'accounting', 'hr']) expect(r.areas.find((a) => a.id === id)!.sensitive).toBe(true);
+    for (const a of r.areas) {
+      expect(a.keywords.length).toBeGreaterThan(0);
+      expect(a.prompts.length).toBeGreaterThan(0);
+    }
   });
 });
