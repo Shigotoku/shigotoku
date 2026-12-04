@@ -20,3 +20,6 @@ GCP 課金なしで価値を検証できる。ローカル実行がなくても�
 
 ## 再検討条件
 MCP + Drive 書込が実現し、同じ機能を MCP ツールとして提供できる段階(統合して重複実装をなくす)。
+
+## 追記(2026-12-04)
+実行器はアダプター方式に拡張(cursor-cli / grok-cli / mock)。ジョブ単位の基点コミット固定と独立 worktree、auto-approve は検証環境のみ、無人運転は `unattendedApproved` で既定禁止。実機検証は Grok CLI のみ(Cursor CLI は未検証)。詳細は AI_BRIDGE_SETUP.md。

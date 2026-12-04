@@ -126,6 +126,10 @@ export class FirestoreRepository implements Repository {
     });
   }
 
+  async listUsers(tenantId: string): Promise<User[]> {
+    const q = await this.db.collection('users').where('tenantId', '==', tenantId).get();
+    return q.docs.map((d) => d.data() as User);
+  }
   async getUsage(tenantId: string, period: string): Promise<number> {
     const s = await this.db.doc(`tenants/${tenantId}/usage/${period}`).get();
     return s.exists ? ((s.data() as { count: number }).count ?? 0) : 0;

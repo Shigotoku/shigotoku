@@ -32,8 +32,8 @@ button.danger{background:var(--bad)}code{background:#eef;padding:2px 6px;border-
 <section id="connect"><div class="card"><h2>ChatGPT / Cursor を接続する</h2><div id="howto"></div></div>
 <div class="card"><h2>接続中の AI</h2><div id="conns"></div></div></section>
 <section id="artifacts"><div class="card"><h2>成果物ライブラリ</h2><div id="arts"></div></div></section>
-<section id="members"><div class="card soon"><h2>メンバーと権限</h2><p>準備中です(API が未実装)。現在はワークスペースの owner / admin のみが保存先を設定できます。</p></div></section>
-<section id="usage"><div class="card soon"><h2>使用量・監査ログ</h2><p>準備中です(閲覧用 API が未実装)。監査ログはサーバー側に記録されています。</p></div></section>
+<section id="members"><div class="card"><h2>メンバーと権限</h2><p class="mut">owner / admin だけが見られます。削除すると、そのメンバーの AI 接続もすべて解除されます。</p><div id="memb"></div></div></section>
+<section id="usage"><div class="card"><h2>使用量</h2><div id="usg"></div></div><div class="card"><h2>監査ログ</h2><div id="aud"></div></div></section>
 <section id="search"><div class="card soon"><h2>ファイル検索・プレビュー</h2><p>準備中です。現在は ChatGPT / Cursor から検索・読取できます。</p></div></section>
 </main>
 <script>
@@ -72,6 +72,14 @@ async function loadFolder(){const r=await api('/api/workspace/folder');const b=r
   const v=el('button','確認する','act');v.onclick=async()=>{const y=await api('/api/workspace/folder/verify',{method:'POST'});out.replaceChildren(el('p',y.ok?'保存先を登録しました。':'確認できませんでした: '+(y.body.error||y.status),y.ok?'ok':'bad'));if(y.ok)loadFolder()};
   out.replaceChildren(el('p','フォルダに、次の名前の空ファイルを作成してください: '+x.body.markerFileName),v)};
  box.appendChild(inp);box.appendChild(document.createTextNode(' '));box.appendChild(go);box.appendChild(out)}
+async function loadMembers(){const box=$('memb');const r=await api('/api/members');if(!r.ok){box.replaceChildren(el('p','この画面は owner / admin のみ表示できます。','mut'));return}
+ box.replaceChildren(table(['メール','権限','状態',''],(r.body.members||[]).map((m)=>{const sel=el('select');for(const [v,l] of [['member','メンバー'],['admin','管理者'],['owner','オーナー']]){const o=el('option',l);o.value=v;if(m.role===v)o.selected=true;sel.appendChild(o)}
+  sel.onchange=async()=>{const x=await api('/api/members/'+encodeURIComponent(m.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:sel.value})});if(!x.ok)alert('変更できません: '+(x.body.error||x.status));loadMembers()};
+  const b=el('button',m.status==='active'?'削除':'復帰','act'+(m.status==='active'?' danger':''));b.onclick=async()=>{if(m.status==='active'&&!confirm(m.email+' を削除しますか?AI の接続も解除されます。'))return;const x=await api('/api/members/'+encodeURIComponent(m.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:m.status==='active'?'removed':'active'})});if(!x.ok)alert('変更できません: '+(x.body.error||x.status));loadMembers()};
+  return [m.email,sel,m.status==='active'?el('span','有効','ok'):el('span','削除済み','bad'),b]})))}
+async function loadUsage(){const u=await api('/api/usage');const box=$('usg');if(!u.ok){box.replaceChildren(el('p','owner / admin のみ表示できます。','mut'));$('aud').replaceChildren();return}
+ box.replaceChildren(el('p','AI からの操作回数(月ごと)。上限: '+(u.body.monthlyLimit??'-'),'mut'),table(['月','回数'],(u.body.months||[]).map((m)=>[m.period,m.count])));
+ const a=await api('/api/audit');const ev=a.body.events||[];$('aud').replaceChildren(el('p',(a.body.note||'')+'(秘密情報は記録されません)','mut'),ev.length?table(['日時','出来事','詳細'],ev.map((e)=>[fmt(e.ts),e.event,Object.entries(e).filter(([k])=>!['ts','event','tenant_id'].includes(k)).map(([k,v])=>k+'='+v).join(' ')])):el('p','まだありません。','mut'))}
 async function loadApps(){const r=await api('/api/apps');const box=$('applist');box.replaceChildren();
  for(const a of r.body.apps||[]){const c=el('div');c.className='card';c.style.cssText='margin:10px 0;'+(a.status==='soon'?'opacity:.6':'');
   const head=el('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px';head.appendChild(el('b',a.name));head.appendChild(el('span',a.status==='available'?'利用できます':'準備中',a.status==='available'?'ok':'mut'));c.appendChild(head);c.appendChild(el('p',a.tagline,'mut'));
@@ -80,6 +88,6 @@ async function loadApps(){const r=await api('/api/apps');const box=$('applist');
    const d=el('details');d.appendChild(el('summary','つなぎ方(約3分)'));const ol=el('ol');for(const s of a.steps)ol.appendChild(el('li',s));d.appendChild(ol);if(a.note)d.appendChild(el('p',a.note,'mut'));c.appendChild(d);
    c.appendChild(el('h3','AI に送る依頼文の例'));for(const p of a.prompts){const row=el('div');row.style.cssText='display:flex;gap:8px;align-items:center;margin:4px 0';const cd=el('code',p);cd.style.flex='1';const b=el('button','コピー','act');b.onclick=async()=>{try{await navigator.clipboard.writeText(p);b.textContent='コピーしました'}catch(e){b.textContent='コピーできません'}};row.appendChild(cd);row.appendChild(b);c.appendChild(row)}}
   box.appendChild(c)}}
-(async()=>{try{await loadMe();await Promise.all([loadApps(),loadConns(),loadArts(),loadFolder()])}catch(e){}show((location.hash||'#apps').slice(1))})();
+(async()=>{try{await loadMe();await Promise.all([loadApps(),loadConns(),loadArts(),loadFolder(),loadMembers(),loadUsage()])}catch(e){}show((location.hash||'#apps').slice(1))})();
 </script></body></html>`;
 }

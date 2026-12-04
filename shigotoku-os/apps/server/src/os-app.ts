@@ -66,7 +66,19 @@ export interface OsAppDeps {
 
 export function createOsApp(deps: OsAppDeps): Express {
   if (deps.devLogin) assertDevLoginAllowed();
-  const audit = deps.audit ?? ((e) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...e })));
+  const baseAudit = deps.audit ?? ((e) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...e })));
+  // 画面用の直近の監査イベント(テナントごと 200 件。※インスタンスのメモリ上。本番は Cloud Logging / Firestore から読む)
+  const recentAudit = new Map<string, Array<Record<string, unknown>>>();
+  const audit: typeof baseAudit = (e) => {
+    baseAudit(e);
+    const tid = (e as Record<string, unknown>).tenant_id;
+    if (typeof tid === 'string') {
+      const list = recentAudit.get(tid) ?? [];
+      list.push({ ts: new Date().toISOString(), ...(e as Record<string, unknown>) });
+      if (list.length > 200) list.shift();
+      recentAudit.set(tid, list);
+    }
+  };
   const limiter = new RateLimiter(deps.rateLimitPerMinute ?? 60);
   const secret = randomBytes(32);
   const csrf = (txnOrScope: string, userId: string): string =>
@@ -155,6 +167,51 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
     res.json({ apps: APP_CATALOG });
   });
+  // --- メンバーと権限(owner / admin のみ。自分のテナントだけ) ---
+  app.get('/api/members', async (req, res) => {
+    const user = await adminOf(req, res, true);
+    if (!user) return;
+    const users = await deps.repo.listUsers(user.tenantId);
+    res.json({ members: users.map((u) => ({ id: u.id, email: u.email, role: u.role, status: u.status })) });
+  });
+  app.post('/api/members/:id', express.json(), async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const target = await deps.repo.getUser(String(req.params.id));
+    if (!target || target.tenantId !== user.tenantId) return void res.status(404).json({ error: 'not_found' }); // 他テナントの有無は漏らさない
+    const role = req.body?.role;
+    const status = req.body?.status;
+    if (role !== undefined && !['owner', 'admin', 'member'].includes(role)) return void res.status(400).json({ error: 'INVALID' });
+    if (status !== undefined && !['active', 'removed'].includes(status)) return void res.status(400).json({ error: 'INVALID' });
+    if (user.role !== 'owner' && (target.role === 'owner' || role === 'owner')) return void res.status(403).json({ error: 'forbidden' }); // owner の変更は owner だけ
+    const next = { ...target, ...(role ? { role } : {}), ...(status ? { status } : {}) };
+    // 最後の有効な owner を失わせない(自分自身の降格・削除を含む)
+    const all = await deps.repo.listUsers(user.tenantId);
+    const owners = all.map((u) => (u.id === next.id ? next : u)).filter((u) => u.role === 'owner' && u.status === 'active');
+    if (owners.length === 0) return void res.status(409).json({ error: 'last_owner' });
+    await deps.repo.putUser(next);
+    if (next.status === 'removed') for (const g of await deps.repo.listGrants(next.id)) await deps.provider.revokeGrant(g.id); // 削除したら AI の接続も失効
+    audit({ event: 'member_updated', user_id: user.id, tenant_id: user.tenantId, target_user_id: next.id, role: next.role, status: next.status });
+    res.json({ status: 'ok' });
+  });
+
+  // --- 使用量・監査ログ(owner / admin のみ) ---
+  app.get('/api/usage', async (req, res) => {
+    const user = await adminOf(req, res, true);
+    if (!user) return;
+    const tenant = await deps.repo.getTenant(user.tenantId);
+    const periods: string[] = [];
+    const d = new Date();
+    for (let i = 0; i < 6; i++) periods.push(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+    const months = await Promise.all(periods.map(async (p) => ({ period: p, count: await deps.repo.getUsage(user.tenantId, p) })));
+    res.json({ monthlyLimit: tenant?.monthlyOpLimit ?? null, months });
+  });
+  app.get('/api/audit', async (req, res) => {
+    const user = await adminOf(req, res, true);
+    if (!user) return;
+    res.json({ events: (recentAudit.get(user.tenantId) ?? []).slice(-100).reverse(), note: 'このインスタンスの直近のイベントです' });
+  });
+
   app.get('/api/me', async (req, res) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
@@ -219,10 +276,10 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   // 取り違え防止: 登録者が「そのフォルダに検証ファイルを置ける」ことを確認してから結び付ける。
   // (他社のフォルダ ID を知っているだけでは登録できない。他テナントが使用中のフォルダも登録できない)
   const challenges = new Map<string, { token: string; folderId: string; expires: number }>();
-  const adminOf = async (req: express.Request, res: express.Response) => {
+  const adminOf = async (req: express.Request, res: express.Response, readOnly = false) => {
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.status(401).json({ error: 'unauthorized' });
-    if (req.headers['x-requested-with'] !== 'shigotoku') return void res.status(403).json({ error: 'forbidden' });
+    if (!readOnly && req.headers['x-requested-with'] !== 'shigotoku') return void res.status(403).json({ error: 'forbidden' });
     if (user.role !== 'owner' && user.role !== 'admin') return void res.status(403).json({ error: 'forbidden' });
     return user;
   };

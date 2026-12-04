@@ -817,3 +817,54 @@ describe('アプリカタログ(/api/apps)', () => {
     for (const a of soon) expect(a.aiCan).toEqual([]); // 準備中のアプリに「できること」を書かない
   });
 });
+
+describe('メンバー・使用量・監査ログ(管理者向け)', () => {
+  const H = (user: string) => ({ cookie: `sgk_dev_user=${user}`, 'x-requested-with': 'shigotoku', 'content-type': 'application/json' });
+  const post = (user: string, id: string, body: unknown) => fetch(`${base}/api/members/${id}`, { method: 'POST', headers: H(user), body: JSON.stringify(body) });
+  const listConns = async (u: string) => ((await (await fetch(`${base}/api/connections`, { headers: H(u) })).json()) as { connections: Array<{ revokedAt?: string }> }).connections;
+  const members = async (user: string) => ((await (await fetch(`${base}/api/members`, { headers: H(user) })).json()) as { members: Array<{ id: string; role: string }> }).members;
+
+  it('一覧は自分のテナントだけ。未ログイン 401、一般メンバーは全 API 403', async () => {
+    expect((await fetch(`${base}/api/members`)).status).toBe(401);
+    expect((await members('u1')).map((m) => m.id).sort()).toEqual(['u1', 'u3']);
+    expect((await members('u2')).map((m) => m.id)).toEqual(['u2']);
+    for (const p of ['members', 'usage', 'audit']) expect((await fetch(`${base}/api/${p}`, { headers: H('u3') })).status).toBe(403);
+  });
+
+  it('他テナントのメンバーは変更できない(404)。CSRF ヘッダなし 403。不正値 400', async () => {
+    expect((await post('u1', 'u2', { role: 'member' })).status).toBe(404);
+    expect((await post('u2', 'u1', { status: 'removed' })).status).toBe(404);
+    expect((await fetch(`${base}/api/members/u3`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'content-type': 'application/json' }, body: '{}' })).status).toBe(403);
+    expect((await post('u1', 'u3', { role: 'root' })).status).toBe(400);
+    expect((await post('u1', 'u3', { status: 'gone' })).status).toBe(400);
+  });
+
+  it('最後の owner は降格・削除できない。admin は owner を変更できない', async () => {
+    expect((await post('u1', 'u1', { role: 'member' })).status).toBe(409);
+    expect((await post('u1', 'u1', { status: 'removed' })).status).toBe(409);
+    expect((await post('u1', 'u3', { role: 'admin' })).status).toBe(200);
+    expect((await post('u3', 'u1', { role: 'member' })).status).toBe(403); // admin は owner を触れない
+    expect((await post('u3', 'u3', { role: 'owner' })).status).toBe(403); // admin は自分を owner に昇格できない
+    expect((await post('u3', 'u3', { role: 'member' })).status).toBe(200); // 自分の降格は可能(owner が残る)
+  });
+
+  it('メンバーを削除すると、その人の AI 接続は失効し、監査ログに残る(秘密は含まない)', async () => {
+    const c = await connect('u3');
+    expect((await call(c.access, 'search_documents', { query: '事業' })).isError).toBe(false);
+    expect((await post('u1', 'u3', { status: 'removed' })).status).toBe(200);
+    await expect(mcp(c.access)).rejects.toThrow(); // 削除後は AI も入れない
+    expect((await repo.listGrants('u3')).every((g) => g.revokedAt)).toBe(true);
+    expect((await fetch(`${base}/api/connections`, { headers: H('u3') })).status).toBe(401); // 削除されたユーザーは画面にも入れない
+    const ev = ((await (await fetch(`${base}/api/audit`, { headers: H('u1') })).json()) as { events: Array<{ event: string }> }).events;
+    expect(ev.some((e) => e.event === 'member_updated')).toBe(true);
+    expect(JSON.stringify(ev)).not.toMatch(/sgk_at_|sgk_rt_|code_|secret/i);
+    expect((await post('u1', 'u3', { status: 'active' })).status).toBe(200);
+  });
+
+  it('使用量は直近 6 か月(今月の回数を含む)を返す', async () => {
+    const r = (await (await fetch(`${base}/api/usage`, { headers: H('u1') })).json()) as { months: Array<{ period: string; count: number }>; monthlyLimit: number };
+    expect(r.months.length).toBe(6);
+    expect(r.months[0]!.period).toBe(new Date().toISOString().slice(0, 7));
+    expect(r.monthlyLimit).toBeGreaterThan(0);
+  });
+});

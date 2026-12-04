@@ -133,6 +133,7 @@ export interface Repository {
   /** 当月の使用回数を 1 加算して返す */
   incrementUsage(tenantId: string, period: string): Promise<number>;
   getUsage(tenantId: string, period: string): Promise<number>;
+  listUsers(tenantId: string): Promise<User[]>;
 
   // --- OAuth の永続状態(複数インスタンス・再起動に耐えるため Repository に置く。トークンはハッシュのみ) ---
   /** expiresAtMs は掃除(Firestore の TTL ポリシー)用。有効期限の判定は呼び出し側が行う */
@@ -219,6 +220,9 @@ export class MemoryRepository implements Repository {
     const n = (this.usage.get(k) ?? 0) + 1;
     this.usage.set(k, n);
     return n;
+  }
+  async listUsers(tenantId: string) {
+    return [...this.users.values()].filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }));
   }
   async getUsage(tenantId: string, period: string) {
     return this.usage.get(`${tenantId}:${period}`) ?? 0;
