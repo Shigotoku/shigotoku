@@ -15,6 +15,8 @@ export const BridgeConfigSchema = z.strictObject({
   autoRun: z.boolean().default(false),
   executor: z.enum(['mock', 'cursor-cli']).default('mock'),
   cursorCommand: z.string().default('cursor-agent'),
+  /** CLI の固定引数(例: grok なら ['--always-approve'])。依頼側からは指定できない */
+  cursorArgs: z.array(z.string()).default([]),
   limits: z
     .strictObject({
       timeoutMs: z.number().int().min(1_000).max(60 * 60_000).default(15 * 60_000),
