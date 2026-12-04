@@ -39,6 +39,17 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
     });
 
+    it('監査ログ: テナントごとに追記され、新しい順に読める(他テナントからは見えない)', async () => {
+      const a = '2026-12-04T00:00:00.000Z';
+      await repo.appendAudit(T1, { ts: a, event: 'first' }, Date.now() + 60_000);
+      await repo.appendAudit(T1, { ts: '2099-01-01T00:00:00.000Z', event: 'second' }, Date.now() + 60_000);
+      const l = await repo.listAudit(T1, 2);
+      expect(l[0]?.event).toBe('second');
+      expect(l.map((e) => e.event)).toContain('first');
+      expect(l.every((e) => !('expireAt' in e))).toBe(true);
+      expect((await repo.listAudit(T2, 5)).some((e) => e.event === 'second')).toBe(false);
+    });
+
     it('領域の閲覧設定・タスク・予定: テナントごとに分かれ、保存・更新・削除できる', async () => {
       await repo.putAreaAcl({ tenantId: T1, areaId: 'labor', folderId: `L-${run}`, restricted: true, allowedUserIds: ['a'], updatedBy: 'u', updatedAt: '2026-12-04T00:00:00Z' });
       expect((await repo.listAreaAcls(T1)).map((a) => a.areaId)).toContain('labor');

@@ -79,3 +79,4 @@ OS 側は実装・試験済み(アプリ宛てトークン + `/oauth/introspect`
 - **バジット側 SSO**: `buzzit/api/src/routes/shigotokuSso.ts` と `/sso/complete` 画面。`SHIGOTOKU_SSO_*` が揃うまで 404。OS への通信は `effectFetch`(`shigotoku.sso.token`、`BUZZIT_EXTERNAL_READ_ENABLED` が必要)。
 - **UI**: ランウィズの配色(サイドバーは黒、選択はオレンジ)。背景は従来のまま。
 - **未実施・制約**: 実際の Google / Microsoft 接続には GCP 側のクライアント ID とシークレット(環境変数。Git に入れない)が必要。UA による端末判定は偽装可能で、iPadOS Safari は検出できない。バジット側はメール連携の安全のため OS の `email_verified` が必須(Microsoft のみの会社は `verifiedDomains` の登録が必要)。テナントの `allowedDomains`・`microsoftTenantId`・`verifiedDomains`・SSO アプリのシークレットは運営管理(管理画面は未実装)。他 7 アプリの SSO は未着手。本番デプロイ・GCP 変更は未実施。
+- **監査ログの永続化(2026-12-05)**: テナントごとに 	enants/{tid}/audit へ追記(Firestore)。保持期間は 400 日。**Firestore の TTL ポリシー(udit コレクショングループの xpireAt)は GCP 側で設定が必要**(oauth_* も同様)。画面の監査ログは保存分を表示する。

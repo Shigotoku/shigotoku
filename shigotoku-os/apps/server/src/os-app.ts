@@ -58,6 +58,9 @@ export interface ConnectorApp {
 }
 
 /** シングルサインオンの対象アプリ(ファーストパーティ)。OS がログインを担い、アプリは認可コードを受け取ってサーバー間で本人情報を受け取る */
+/** 監査ログの保持期間(既定 400 日。契約・法令に合わせて見直す) */
+const AUDIT_RETENTION_MS = 400 * 24 * 3600 * 1000;
+
 export interface SsoApp {
   id: string;
   secretSha256: string;
@@ -100,8 +103,11 @@ export function createOsApp(deps: OsAppDeps): Express {
     baseAudit(e);
     const tid = (e as Record<string, unknown>).tenant_id;
     if (typeof tid === 'string') {
+      const entry = { ts: new Date().toISOString(), ...(e as Record<string, unknown>) };
+      // 永続化(失敗しても業務は止めない。失敗は件数のみ標準出力へ。本文・トークンは元から入れていない)
+      deps.repo.appendAudit(tid, entry, Date.now() + AUDIT_RETENTION_MS).catch(() => console.error(JSON.stringify({ event: 'audit_persist_failed' })));
       const list = recentAudit.get(tid) ?? [];
-      list.push({ ts: new Date().toISOString(), ...(e as Record<string, unknown>) });
+      list.push(entry);
       if (list.length > 200) list.shift();
       recentAudit.set(tid, list);
     }
@@ -659,7 +665,11 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   app.get('/api/audit', async (req, res) => {
     const user = await adminOf(req, res, true);
     if (!user) return;
-    res.json({ events: (recentAudit.get(user.tenantId) ?? []).slice(-100).reverse(), note: 'このインスタンスの直近のイベントです' });
+    try {
+      res.json({ events: await deps.repo.listAudit(user.tenantId, 100), note: '保存された監査ログの新しい順です' });
+    } catch {
+      res.json({ events: (recentAudit.get(user.tenantId) ?? []).slice(-100).reverse(), note: '保存先を読めなかったため、このインスタンスの直近のイベントを表示しています' });
+    }
   });
 
   app.get('/api/areas', async (req, res) => {

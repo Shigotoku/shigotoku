@@ -207,6 +207,11 @@ export interface Repository {
   listEvents(tenantId: string): Promise<CalendarEvent[]>;
   deleteEvent(tenantId: string, id: string): Promise<void>;
 
+  // --- 監査ログ(テナントごと。追記のみ。本文・トークン・検索語は入れない。保持期限は TTL ポリシーで掃除) ---
+  appendAudit(tenantId: string, entry: Record<string, unknown>, retainUntilMs: number): Promise<void>;
+  /** 新しい順 */
+  listAudit(tenantId: string, limit: number): Promise<Array<Record<string, unknown>>>;
+
   // --- OAuth の永続状態(複数インスタンス・再起動に耐えるため Repository に置く。トークンはハッシュのみ) ---
   /** expiresAtMs は掃除(Firestore の TTL ポリシー)用。有効期限の判定は呼び出し側が行う */
   putOAuth(kind: OAuthKind, key: string, value: unknown, expiresAtMs?: number): Promise<void>;
@@ -318,6 +323,15 @@ export class MemoryRepository implements Repository {
   }
   async listTasks(tenantId: string) {
     return [...this.tasks.values()].filter((t) => t.tenantId === tenantId).map((t) => structuredClone(t));
+  }
+  readonly auditLog = new Map<string, Array<Record<string, unknown>>>();
+  async appendAudit(tenantId: string, entry: Record<string, unknown>, _retainUntilMs: number) {
+    const l = this.auditLog.get(tenantId) ?? [];
+    l.push(structuredClone(entry));
+    this.auditLog.set(tenantId, l);
+  }
+  async listAudit(tenantId: string, limit: number) {
+    return (this.auditLog.get(tenantId) ?? []).slice(-limit).reverse().map((e) => structuredClone(e));
   }
   async deleteTask(tenantId: string, id: string) {
     if (this.tasks.get(id)?.tenantId === tenantId) this.tasks.delete(id);
