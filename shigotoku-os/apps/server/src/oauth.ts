@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Response } from 'express';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
+// 注意: InvalidTokenError のメッセージは WWW-Authenticate ヘッダに入る。ASCII 以外を入れると Express が例外を投げて 500(スタックトレース漏えい)になる。
 import { InvalidGrantError, InvalidTargetError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
@@ -63,16 +64,11 @@ interface RefreshRec {
  * - アクセストークンは不透明トークン(ハッシュのみ保存)。毎回の検証で grant の失効を参照するため、
  *   接続解除後の新規操作は即時に拒否される。
  * - リフレッシュトークンはローテーション。使用済みトークンの再提示は grant ごと失効(盗用検知)。
- * 【インメモリ。本番は Firestore。複数インスタンスでは共有ストアが必要】
+ * 状態(クライアント登録・同意要求・認可コード・トークン)は Repository に永続化する(再起動・複数インスタンスに耐える)。
+ * トークンと認可コードはハッシュだけを保存する。
  */
 export class ShigotokuOAuthProvider implements OAuthServerProvider {
   private readonly o: Required<Omit<OAuthOptions, 'repo' | 'resource' | 'consentUrl'>> & Pick<OAuthOptions, 'repo' | 'resource' | 'consentUrl'>;
-  private readonly clients = new Map<string, OAuthClientInformationFull>();
-  private readonly txns = new Map<string, Txn>();
-  private readonly codes = new Map<string, Code>();
-  private readonly access = new Map<string, AccessRec>();
-  private readonly refresh = new Map<string, RefreshRec>();
-
   constructor(opts: OAuthOptions) {
     this.o = {
       accessTokenTtlSec: 15 * 60,
@@ -85,10 +81,10 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
 
   get clientsStore(): OAuthRegisteredClientsStore {
     return {
-      getClient: (id) => this.clients.get(id),
-      registerClient: (info) => {
+      getClient: async (id) => (await this.o.repo.getOAuth<OAuthClientInformationFull>('client', id)) ?? undefined,
+      registerClient: async (info) => {
         const full = info as OAuthClientInformationFull;
-        this.clients.set(full.client_id, full);
+        await this.o.repo.putOAuth('client', full.client_id, full);
         return full;
       },
     };
@@ -106,7 +102,7 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
     }
     const requested = (params.scopes ?? []).filter((s): s is Scope => (SCOPES as readonly string[]).includes(s));
     const id = rand('txn');
-    this.txns.set(id, {
+    await this.o.repo.putOAuth('txn', id, {
       clientId: client.client_id,
       redirectUri: params.redirectUri,
       state: params.state,
@@ -114,28 +110,27 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
       codeChallenge: params.codeChallenge,
       resource: (params.resource ?? this.o.resource).href,
       createdAt: this.o.now(),
-    });
+    } satisfies Txn, this.o.now() + 15 * 60_000);
     const url = new URL(this.o.consentUrl);
     url.searchParams.set('txn', id);
     res.redirect(302, url.href);
   }
 
   /** 同意画面の表示用 */
-  getTransaction(id: string): { clientName: string; scopes: Scope[] } | null {
-    const t = this.txns.get(id);
+  async getTransaction(id: string): Promise<{ clientName: string; scopes: Scope[] } | null> {
+    const t = await this.o.repo.getOAuth<Txn>('txn', id);
     if (!t || this.o.now() - t.createdAt > 15 * 60_000) return null;
-    const c = this.clients.get(t.clientId);
+    const c = await this.o.repo.getOAuth<OAuthClientInformationFull>('client', t.clientId);
     return { clientName: c?.client_name ?? '不明', scopes: t.scopes };
   }
 
   /** ログイン済みユーザーが同意した。認可コードを発行してリダイレクト先 URL を返す */
-  approve(txnId: string, user: User, allowedScopes: Scope[]): string {
-    const t = this.txns.get(txnId);
-    if (!t) throw new InvalidGrantError('認可リクエストが見つからないか、期限切れです');
-    this.txns.delete(txnId);
+  async approve(txnId: string, user: User, allowedScopes: Scope[]): Promise<string> {
+    const t = await this.o.repo.takeOAuth<Txn>('txn', txnId);
+    if (!t || this.o.now() - t.createdAt > 15 * 60_000) throw new InvalidGrantError('認可リクエストが見つからないか、期限切れです');
     const scopes = t.scopes.filter((s) => allowedScopes.includes(s));
     const code = rand('code');
-    this.codes.set(sha(code), {
+    const rec: Code = {
       clientId: t.clientId,
       redirectUri: t.redirectUri,
       scopes: scopes.length ? scopes : ['files:read'],
@@ -143,17 +138,17 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
       resource: t.resource,
       user,
       expiresAt: this.nowSec() + this.o.codeTtlSec,
-    });
+    };
+    await this.o.repo.putOAuth('code', sha(code), rec, rec.expiresAt * 1000);
     const u = new URL(t.redirectUri);
     u.searchParams.set('code', code);
     if (t.state) u.searchParams.set('state', t.state);
     return u.href;
   }
 
-  deny(txnId: string): string {
-    const t = this.txns.get(txnId);
+  async deny(txnId: string): Promise<string> {
+    const t = await this.o.repo.takeOAuth<Txn>('txn', txnId);
     if (!t) throw new InvalidGrantError('認可リクエストが見つからないか、期限切れです');
-    this.txns.delete(txnId);
     const u = new URL(t.redirectUri);
     u.searchParams.set('error', 'access_denied');
     if (t.state) u.searchParams.set('state', t.state);
@@ -163,7 +158,7 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
   // --- トークン ---
 
   async challengeForAuthorizationCode(client: OAuthClientInformationFull, authorizationCode: string): Promise<string> {
-    const c = this.codes.get(sha(authorizationCode));
+    const c = await this.o.repo.getOAuth<Code>('code', sha(authorizationCode));
     if (!c || c.clientId !== client.client_id) throw new InvalidGrantError('認可コードが不正です');
     return c.codeChallenge;
   }
@@ -175,9 +170,7 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
     redirectUri?: string,
     resource?: URL,
   ): Promise<OAuthTokens> {
-    const key = sha(authorizationCode);
-    const c = this.codes.get(key);
-    this.codes.delete(key); // 1 回限り
+    const c = await this.o.repo.takeOAuth<Code>('code', sha(authorizationCode)); // 1 回限り(原子的に取り出して削除)
     if (!c || c.clientId !== client.client_id || c.expiresAt < this.nowSec()) throw new InvalidGrantError('認可コードが不正または期限切れです');
     if (redirectUri && redirectUri !== c.redirectUri) throw new InvalidGrantError('redirect_uri が一致しません');
     if (resource && c.resource && resource.href !== c.resource) throw new InvalidTargetError('resource が一致しません');
@@ -192,14 +185,14 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
       createdAt: new Date(this.o.now()).toISOString(),
     };
     await this.o.repo.putGrant(grant);
-    return this.issue(grant.id, client.client_id, c.scopes, c.resource ?? this.o.resource.href);
+    return await this.issue(grant.id, client.client_id, c.scopes, c.resource ?? this.o.resource.href);
   }
 
   async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string, scopes?: string[], resource?: URL): Promise<OAuthTokens> {
-    const key = sha(refreshToken);
-    const r = this.refresh.get(key);
-    if (!r || r.clientId !== client.client_id) throw new InvalidGrantError('リフレッシュトークンが不正です');
-    if (r.used) {
+    const used = await this.o.repo.useRefresh<RefreshRec>(sha(refreshToken)); // 使用済みマークを原子的に行う
+    if (used.status === 'missing' || used.value.clientId !== client.client_id) throw new InvalidGrantError('リフレッシュトークンが不正です');
+    const r = used.value;
+    if (used.status === 'reused') {
       // 使用済みの再提示 = 盗用の疑い。grant ごと失効する
       await this.revokeGrant(r.grantId);
       throw new InvalidGrantError('リフレッシュトークンが再利用されたため、接続を解除しました');
@@ -208,29 +201,30 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
     const grant = await this.o.repo.getGrant(r.grantId);
     if (!grant || grant.revokedAt) throw new InvalidGrantError('接続は解除されています');
     if (resource && resource.href !== r.resource) throw new InvalidTargetError('resource が一致しません');
-    r.used = true;
     const narrowed = scopes?.length ? r.scopes.filter((s) => scopes.includes(s)) : r.scopes;
-    return this.issue(r.grantId, client.client_id, narrowed, r.resource);
+    return await this.issue(r.grantId, client.client_id, narrowed, r.resource);
   }
 
-  private issue(grantId: string, clientId: string, scopes: Scope[], resource: string): OAuthTokens {
+  private async issue(grantId: string, clientId: string, scopes: Scope[], resource: string): Promise<OAuthTokens> {
     const at = rand('sgk_at');
     const rt = rand('sgk_rt');
     const now = this.nowSec();
-    this.access.set(sha(at), { grantId, clientId, scopes, resource, expiresAt: now + this.o.accessTokenTtlSec });
-    this.refresh.set(sha(rt), { grantId, clientId, scopes, resource, expiresAt: now + this.o.refreshTokenTtlSec, used: false });
+    const ar: AccessRec = { grantId, clientId, scopes, resource, expiresAt: now + this.o.accessTokenTtlSec };
+    const rr: RefreshRec = { grantId, clientId, scopes, resource, expiresAt: now + this.o.refreshTokenTtlSec, used: false };
+    await this.o.repo.putOAuth('access', sha(at), ar, ar.expiresAt * 1000);
+    await this.o.repo.putOAuth('refresh', sha(rt), rr, rr.expiresAt * 1000);
     return { access_token: at, token_type: 'Bearer', expires_in: this.o.accessTokenTtlSec, refresh_token: rt, scope: scopes.join(' ') };
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    const rec = this.access.get(sha(token));
-    if (!rec || rec.expiresAt < this.nowSec()) throw new InvalidTokenError('アクセストークンが無効または期限切れです');
+    const rec = await this.o.repo.getOAuth<AccessRec>('access', sha(token));
+    if (!rec || rec.expiresAt < this.nowSec()) throw new InvalidTokenError('invalid or expired access token');
     const grant = await this.o.repo.getGrant(rec.grantId);
-    if (!grant || grant.revokedAt) throw new InvalidTokenError('接続は解除されています');
+    if (!grant || grant.revokedAt) throw new InvalidTokenError('connection revoked');
     const user = await this.o.repo.getUser(grant.userId);
     const tenant = await this.o.repo.getTenant(grant.tenantId);
-    if (!user || user.status !== 'active' || user.tenantId !== grant.tenantId) throw new InvalidTokenError('ユーザーが無効です');
-    if (!tenant || tenant.status !== 'active') throw new InvalidTokenError('テナントが停止されています');
+    if (!user || user.status !== 'active' || user.tenantId !== grant.tenantId) throw new InvalidTokenError('user is not active');
+    if (!tenant || tenant.status !== 'active') throw new InvalidTokenError('tenant is suspended');
     return {
       token,
       clientId: rec.clientId,
@@ -243,7 +237,7 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
 
   async revokeToken(client: OAuthClientInformationFull, request: OAuthTokenRevocationRequest): Promise<void> {
     const key = sha(request.token);
-    const rec = this.access.get(key) ?? this.refresh.get(key);
+    const rec = (await this.o.repo.getOAuth<AccessRec>('access', key)) ?? (await this.o.repo.getOAuth<RefreshRec>('refresh', key));
     if (rec && rec.clientId === client.client_id) await this.revokeGrant(rec.grantId);
   }
 

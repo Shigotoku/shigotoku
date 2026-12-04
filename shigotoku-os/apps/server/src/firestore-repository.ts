@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Firestore, type DocumentData } from '@google-cloud/firestore';
-import { OsError, type Artifact, type DriveBinding, type Grant, type Operation, type Repository, type Tenant, type User } from './domain.ts';
+import { OsError, type Artifact, type OAuthKind, type DriveBinding, type Grant, type Operation, type Repository, type Tenant, type User } from './domain.ts';
 
 /**
  * Firestore 実装(東京リージョン想定)。【エミュレータ未実行: 本 PC に Java/firebase-tools がないため、
@@ -14,6 +14,8 @@ import { OsError, type Artifact, type DriveBinding, type Grant, type Operation, 
  *   tenantBindings/{tid}               ワークスペース共有フォルダ
  *   folderClaims/{folderId}            フォルダの専有(他テナントによる取り違え登録を原子的に防ぐ)
  *   users/{uid}, bindings/{uid}, grants/{id}  ID だけで引く必要があるもの(tenantId を保持)
+ *   oauth_{kind}/{key}                 OAuth の永続状態(client/txn/code/access/refresh。トークンはハッシュがキー)。
+ *                                      expireAt に Firestore の TTL ポリシーを設定すると自動で掃除される
  * 秘密(OAuth リフレッシュトークン等)はここに平文で置かない(KMS 暗号化 = crypto.ts を介す)。
  */
 export class FirestoreRepository implements Repository {
@@ -121,6 +123,37 @@ export class FirestoreRepository implements Repository {
       const n = (s.exists ? ((s.data() as { count: number }).count ?? 0) : 0) + 1;
       tx.set(ref, { count: n });
       return n;
+    });
+  }
+
+  private oauthRef(kind: OAuthKind, key: string) {
+    return this.db.doc(`oauth_${kind}/${key}`);
+  }
+  async putOAuth(kind: OAuthKind, key: string, value: unknown, expiresAtMs?: number): Promise<void> {
+    await this.oauthRef(kind, key).set({ v: value as DocumentData, ...(expiresAtMs ? { expireAt: new Date(expiresAtMs + 24 * 3600_000) } : {}) });
+  }
+  async getOAuth<T>(kind: OAuthKind, key: string): Promise<T | null> {
+    const s = await this.oauthRef(kind, key).get();
+    return s.exists ? ((s.data() as { v: T }).v ?? null) : null;
+  }
+  async takeOAuth<T>(kind: OAuthKind, key: string): Promise<T | null> {
+    const ref = this.oauthRef(kind, key);
+    return this.db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      tx.delete(ref);
+      return (s.data() as { v: T }).v ?? null;
+    });
+  }
+  async useRefresh<T>(key: string): Promise<{ status: 'ok' | 'reused'; value: T } | { status: 'missing' }> {
+    const ref = this.oauthRef('refresh', key);
+    return this.db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return { status: 'missing' as const };
+      const d = s.data() as { v: T & { used?: boolean } } & Record<string, unknown>;
+      const was = Boolean(d.v.used);
+      if (!was) tx.update(ref, { 'v.used': true });
+      return { status: was ? ('reused' as const) : ('ok' as const), value: d.v as T };
     });
   }
 

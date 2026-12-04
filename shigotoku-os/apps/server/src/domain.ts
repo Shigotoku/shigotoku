@@ -106,6 +106,9 @@ export interface Artifact {
   revisionNumber: number;
 }
 
+/** OAuth の永続状態の種別。クライアント登録・同意中の要求・認可コード・アクセス/リフレッシュトークン(キーはハッシュ) */
+export type OAuthKind = 'client' | 'txn' | 'code' | 'access' | 'refresh';
+
 export interface Repository {
   getTenant(id: string): Promise<Tenant | null>;
   getUser(id: string): Promise<User | null>;
@@ -129,6 +132,15 @@ export interface Repository {
   listArtifacts(tenantId: string): Promise<Artifact[]>;
   /** 当月の使用回数を 1 加算して返す */
   incrementUsage(tenantId: string, period: string): Promise<number>;
+
+  // --- OAuth の永続状態(複数インスタンス・再起動に耐えるため Repository に置く。トークンはハッシュのみ) ---
+  /** expiresAtMs は掃除(Firestore の TTL ポリシー)用。有効期限の判定は呼び出し側が行う */
+  putOAuth(kind: OAuthKind, key: string, value: unknown, expiresAtMs?: number): Promise<void>;
+  getOAuth<T>(kind: OAuthKind, key: string): Promise<T | null>;
+  /** 読み取りと削除を原子的に行う(認可コード・同意要求の 1 回限り利用) */
+  takeOAuth<T>(kind: OAuthKind, key: string): Promise<T | null>;
+  /** リフレッシュトークンの使用済みマークを原子的に行う。2 回目以降は 'reused' */
+  useRefresh<T>(key: string): Promise<{ status: 'ok' | 'reused'; value: T } | { status: 'missing' }>;
 }
 
 /** ローカル・試験用のメモリ実装。本番は Firestore(`tenants/{tid}/...`)で同じインターフェースを実装する */
@@ -141,6 +153,7 @@ export class MemoryRepository implements Repository {
   private readonly ops = new Map<string, Operation>();
   private readonly artifacts = new Map<string, Artifact>();
   private readonly usage = new Map<string, number>();
+  private readonly oauth = new Map<string, unknown>();
 
   async getTenant(id: string) {
     return this.tenants.get(id) ?? null;
@@ -205,6 +218,27 @@ export class MemoryRepository implements Repository {
     const n = (this.usage.get(k) ?? 0) + 1;
     this.usage.set(k, n);
     return n;
+  }
+  async putOAuth(kind: OAuthKind, key: string, value: unknown) {
+    this.oauth.set(`${kind}:${key}`, structuredClone(value));
+  }
+  async getOAuth<T>(kind: OAuthKind, key: string) {
+    const v = this.oauth.get(`${kind}:${key}`);
+    return v === undefined ? null : (structuredClone(v) as T);
+  }
+  async takeOAuth<T>(kind: OAuthKind, key: string) {
+    const k = `${kind}:${key}`;
+    const v = this.oauth.get(k);
+    this.oauth.delete(k);
+    return v === undefined ? null : (structuredClone(v) as T);
+  }
+  async useRefresh<T>(key: string) {
+    const k = `refresh:${key}`;
+    const v = this.oauth.get(k) as { used?: boolean } | undefined;
+    if (v === undefined) return { status: 'missing' as const };
+    const was = Boolean(v.used);
+    this.oauth.set(k, { ...v, used: true });
+    return { status: was ? ('reused' as const) : ('ok' as const), value: structuredClone(v) as T };
   }
 }
 

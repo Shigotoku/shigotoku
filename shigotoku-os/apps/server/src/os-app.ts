@@ -17,10 +17,20 @@ export interface IdentityProvider {
   loginUrl(next: string): string;
 }
 
+/**
+ * 本番では開発用ログイン(dev login)を使えない。環境変数 NODE_ENV または SHIGOTOKU_ENV が production のとき、
+ * DevIdentityProvider の生成と devLogin: true の起動はどちらも例外で拒否する(多層防御)。
+ */
+export function assertDevLoginAllowed(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.NODE_ENV === 'production' || env.SHIGOTOKU_ENV === 'production') {
+    throw new Error('本番環境では開発用ログイン(dev login)は使えません');
+  }
+}
 /** ローカル試験専用の簡易ログイン(cookie にユーザー ID)。devLogin を明示したときだけ有効 */
 export class DevIdentityProvider implements IdentityProvider {
   private readonly repo: Repository;
   constructor(repo: Repository) {
+    assertDevLoginAllowed();
     this.repo = repo;
   }
   async currentUser(req: Request): Promise<User | null> {
@@ -52,6 +62,7 @@ export interface OsAppDeps {
 }
 
 export function createOsApp(deps: OsAppDeps): Express {
+  if (deps.devLogin) assertDevLoginAllowed();
   const audit = deps.audit ?? ((e) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...e })));
   const limiter = new RateLimiter(deps.rateLimitPerMinute ?? 60);
   const secret = randomBytes(32);
@@ -92,7 +103,7 @@ export function createOsApp(deps: OsAppDeps): Express {
   // --- 同意画面 ---
   app.get('/oauth/consent', async (req, res) => {
     const txn = typeof req.query.txn === 'string' ? req.query.txn : '';
-    const info = deps.provider.getTransaction(txn);
+    const info = await deps.provider.getTransaction(txn);
     if (!info) return void res.status(400).type('html').send(page('エラー', '<p>認可リクエストが見つからないか、期限切れです。接続を最初からやり直してください。</p>'));
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.redirect(302, deps.identity.loginUrl(`/oauth/consent?txn=${encodeURIComponent(txn)}`));
@@ -118,9 +129,9 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const txn = String(req.body?.txn ?? '');
     if (!user || req.body?.csrf !== csrf(txn, user.id)) return void res.status(403).send('forbidden');
     try {
-      if (req.body?.decision !== 'allow') return void res.redirect(302, deps.provider.deny(txn));
+      if (req.body?.decision !== 'allow') return void res.redirect(302, await deps.provider.deny(txn));
       const scopes: Scope[] = req.body?.write ? ['files:read', 'files:write'] : ['files:read'];
-      const url = deps.provider.approve(txn, user, scopes);
+      const url = await deps.provider.approve(txn, user, scopes);
       audit({ event: 'grant_approved', user_id: user.id, tenant_id: user.tenantId, scopes });
       res.redirect(302, url);
     } catch {

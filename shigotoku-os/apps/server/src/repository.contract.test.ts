@@ -73,6 +73,26 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect(await repo.incrementUsage(T2, '2026-12')).toBe(1);
       const res = await Promise.all(Array.from({ length: 10 }, () => repo.incrementUsage(T2, '2026-12')));
       expect([...res].sort((a, b) => a - b)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    }, 30_000);
+
+    it('OAuth 永続状態: 保存・取得・1回限りの取り出し(並行しても1人だけ)', async () => {
+      const k = `code-${run}`;
+      await repo.putOAuth('code', k, { a: 1, nested: { b: [1, 2] } }, Date.now() + 60_000);
+      expect(await repo.getOAuth('code', k)).toEqual({ a: 1, nested: { b: [1, 2] } });
+      expect(await repo.getOAuth('access', k)).toBeNull(); // 種別が違えば別物
+      const got = await Promise.all([repo.takeOAuth('code', k), repo.takeOAuth('code', k), repo.takeOAuth('code', k)]);
+      expect(got.filter((x) => x !== null).length).toBe(1);
+      expect(await repo.getOAuth('code', k)).toBeNull();
+    });
+
+    it('OAuth リフレッシュ: 使用済みマークは原子的(並行しても ok は1回だけ)・再提示は reused', async () => {
+      const k = `rt-${run}`;
+      expect(await repo.useRefresh(k)).toEqual({ status: 'missing' });
+      await repo.putOAuth('refresh', k, { grantId: 'g', used: false });
+      const res = await Promise.all([repo.useRefresh(k), repo.useRefresh(k), repo.useRefresh(k)]);
+      expect(res.filter((r) => r.status === 'ok').length).toBe(1);
+      expect(res.filter((r) => r.status === 'reused').length).toBe(2);
+      expect((await repo.useRefresh(k)).status).toBe('reused');
     });
   });
 }
