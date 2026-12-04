@@ -1,0 +1,100 @@
+# ChatGPT(インフラ担当)への引き継ぎ指示書 — Shigotoku OS(2026-12-05)
+
+宛先: GCP・インフラ担当の ChatGPT / 責任者
+作成: Cursor 側(開発)
+詳細は同じフォルダの `SHIGOTOKU_OS_GCP_REQUEST.md` と `SHIGOTOKU_MCP_GCP_REQUEST.md`、および `../GCP_REMAINING_REQUEST.md` を参照。本書は「前回以降の変更」と「お願いの順序」をまとめたもの。
+
+## 0. 確定方針(責任者の回答)
+- **デプロイは、ローカル(Cloud Shell またはこの PC の gcloud / firebase CLI)から行うことを標準とする。** GitHub Actions は課金の問題があるため使わない。WIF(Workload Identity Federation)も原則使わない。
+- サービスアカウントのキー(JSON)は新規発行しない。ローカルでは自分の Google アカウントのログイン(`gcloud auth login` / ADC)で実行する。
+- GCP の本番変更・DNS 変更は、責任者の承認後に行う。開発側(Cursor)は GCP を変更していない。
+
+## 1. 開発側の現状(ローカルで実装・モックテスト済み)
+テスト: OS サーバー 170 件成功(Firestore エミュレータでの契約テストを含む)。
+
+| 機能 | 状態 |
+|---|---|
+| テナント分離、Drive 接続・保存先指定、Remote MCP、検索・読取・保存・更新・競合検出、監査、接続解除 | 実装済み(モック) |
+| 領域ごとの閲覧制限(労務・会計・人事は標準で制限) | 実装済み |
+| タスク・カレンダー(AI 用 MCP ツール 3 本) | 実装済み |
+| 契約アプリの管理、社員アカウント発行と権限 | 実装済み(契約内容の登録は運営操作) |
+| **Google / Microsoft ログイン(OIDC)** | 実装済み(模擬 IdP でテスト)。**本番の接続情報が未設定** |
+| **OS を IdP とする SSO(`/sso/authorize` `/sso/token`)** | 実装済み(模擬) |
+| **バジット側 SSO** | 実装済み。環境変数が揃うまで 404 で無効 |
+| スマホ制限(許可/制限/ブロック。標準は制限) | 実装済み。ブラウザ情報による判定のため確実な境界ではない |
+| GA4(本番のみ・同意バナーあり) | 実装済み。測定 ID の設定待ち |
+
+### 開発側に残っている作業(インフラ整備と並行で進める)
+- 本番用の起動ファイルで、下記 3 の環境変数からログイン設定・SSO 設定・GA4 を組み立てる配線(現状は開発用 `dev-os.ts` のみ)。
+- 監査ログの永続化(現状はメモリのみ)。Firestore の TTL(`oauth_*` コレクション)の設定。
+- クライアントシークレットの暗号化(KMS)、運営用の契約管理画面。
+
+## 2. お願いしたい GCP 作業(順序)
+1. プロジェクト・請求の確認(上限緩和の要否)。既存 8 製品のプロジェクトとは分離した OS 用プロジェクトを推奨(`SHIGOTOKU_OS_GCP_REQUEST.md` §1)。
+2. 必要 API の有効化、Firestore(Native)、Firebase Authentication、Secret Manager、Cloud KMS、Cloud Run、Artifact Registry。
+3. サービスアカウントを最小権限で作成(キーは発行しない)。
+4. **Google OAuth クライアントを 2 種類作成**(新規。下記)
+   - (a) **OS へのログイン用**(Web アプリケーション)
+     - リダイレクト URI: `https://os.shigotoku.com/login/google/callback`(ドメインは確定後に差し替え)
+     - スコープ: `openid` `email` `profile` のみ。
+   - (b) **Google Drive 接続用**(既存設計どおり。Drive のスコープは `SHIGOTOKU_MCP_GCP_REQUEST.md` の最小範囲)
+   - 同意画面は「外部」。本番公開には Google の審査が必要になる可能性があるため、早めに確認。
+5. **Microsoft(Entra ID)アプリ登録**(マルチテナント。ログイン用)
+   - リダイレクト URI: `https://os.shigotoku.com/login/microsoft/callback`
+   - 権限: `openid` `email` `profile`。
+   - シークレットの有効期限(最長 24 か月)を運用カレンダーに登録。
+6. Secret Manager にシークレットを格納(値は Git・チャット・ログに出さない)。
+7. Cloud Run のサービスを作成し、シークレットを環境変数として参照。ドメイン・DNS・HTTPS(責任者の承認後)。
+8. GA4 プロパティ作成と測定 ID の提供。
+9. 監視・バックアップ・予算アラート。
+
+## 3. 環境変数・シークレット(名前の案。実装の配線時に確定)
+値は Secret Manager。Git には入れない。
+
+| 名前 | 内容 |
+|---|---|
+| `SHIGOTOKU_ENV` | `production`(Cookie の Secure 化、GA4 の有効化に使用) |
+| `SHIGOTOKU_BASE_URL` | `https://os.shigotoku.com`(コールバックの組み立てに使用) |
+| `SHIGOTOKU_GOOGLE_CLIENT_ID` / `_SECRET` | OS ログイン用 Google クライアント |
+| `SHIGOTOKU_MICROSOFT_CLIENT_ID` / `_SECRET` | OS ログイン用 Microsoft アプリ |
+| `SHIGOTOKU_GA_MEASUREMENT_ID` | GA4 の測定 ID(`G-` で始まる) |
+| `SHIGOTOKU_SSO_APPS` | SSO に載せるアプリ(`id`・クライアントシークレットの SHA-256・リダイレクト URI・開始 URL) |
+| (バジット側)`SHIGOTOKU_SSO_ISSUER` `_CLIENT_SECRET` `_REDIRECT_URI` `_CLIENT_ID` | バジットの API。`BUZZIT_EXTERNAL_READ_ENABLED=true` も必要 |
+
+## 4. ローカルデプロイの標準手順(案。実コマンドは担当者が確定)
+```powershell
+# 1. 品質確認(必ず先に)
+cd shigotoku-os
+npm ci
+npx vitest run
+npx tsc --noEmit -p apps/server
+
+# 2. ログイン(キーは使わない)
+gcloud auth login
+gcloud config set project <OS用プロジェクトID>
+
+# 3. ビルドとデプロイ(Cloud Build を使う場合は課金・上限を先に確認。使わない場合はローカルで docker build / push)
+gcloud run deploy shigotoku-os --source . --region asia-northeast1 --no-allow-unauthenticated   # 初回は非公開
+```
+- 初回は非公開(認証必須)で起動し、動作確認後に公開を判断する。
+- ロールバックは直前のリビジョンへのトラフィック切替。
+- **既存の `.github/workflows/deploy.yml`(既存 8 製品の自動デプロイ)は、このルールの対象外としてまだ残っている。** 責任者の判断で、無効化するか、手動実行だけにするかを決めてほしい。なお、`main` への push では `shigotoku-os/**` のみの変更は無視されるが、`buzzit/` など他のフォルダを含む変更と、毎朝 5:30(JST)の定期実行は動く。今回のバジット SSO の push も該当する(機能は無効のままで、既存の動作は変わらない)。
+
+## 5. 受入試験(インフラ整備後に実施)
+1. ChatGPT で資料 A を作成し、Drive に保存 → Cursor から読取り、資料 B を作成・保存 → ChatGPT から B を読取りレビュー → OS 上で A・B を確認。
+2. 拒否の確認: 別テナント、未許可フォルダ、接続解除後。
+3. 同時更新・重複保存・権限変更・障害時の整合性。
+4. **追加(今回分)**: Google ログイン、Microsoft ログイン(テナント固定)、未発行メールの拒否、全端末ログアウト、スマホ(制限・ブロック)、バジットへの SSO(別アカウントのメールでは入れないこと)。
+- メディトクでの試用は、指定共有ドライブ「社内情報　ChatGPT×Cursor」の許可された領域に限る。ID はコードに書かず、設定で渡す。
+
+## 6. 禁止事項(再掲)
+- 既存資料の無断上書き・削除・外部共有・権限変更。
+- シークレット・トークンを Git・チャット・ログに出すこと。サービスアカウントキーの新規発行。
+- 無承認での有料 API 利用、IAM・請求の変更、本番データの削除。
+- 契約条件と費用上限が確定するまでの常時稼働。
+
+## 7. 既知の制約(正直な記載)
+- 実際の Google / Microsoft / ChatGPT / Cursor / Drive での接続は未検証(モックのみ)。Cursor CLI の動作も未確認。
+- スマホ判定はブラウザ情報によるため偽装可能で、iPad の Safari は検出できない。確実な制御は Google / Microsoft 側の端末ポリシーを併用する。
+- バジットの SSO は OS が「メール確認済み」と伝えた場合のみ既存アカウントに結び付ける。Microsoft のみの会社は、運営側で「確認済みドメイン」の登録が必要。
+- グループ・部署単位の権限は未実装。他 7 アプリの SSO は未着手。
