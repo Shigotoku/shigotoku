@@ -20,6 +20,8 @@ export interface OAuthOptions {
   accessTokenTtlSec?: number; // 既定 15 分
   refreshTokenTtlSec?: number; // 既定 30 日
   codeTtlSec?: number;
+  /** OS の MCP 以外に、トークンの宛先(audience)として許可するアプリの MCP リソース(アプリ・コネクタ。ADR-OS-0021) */
+  extraResources?: string[];
   now?: () => number;
 }
 
@@ -68,7 +70,7 @@ interface RefreshRec {
  * トークンと認可コードはハッシュだけを保存する。
  */
 export class ShigotokuOAuthProvider implements OAuthServerProvider {
-  private readonly o: Required<Omit<OAuthOptions, 'repo' | 'resource' | 'consentUrl'>> & Pick<OAuthOptions, 'repo' | 'resource' | 'consentUrl'>;
+  private readonly o: Required<Omit<OAuthOptions, 'repo' | 'resource' | 'consentUrl' | 'extraResources'>> & Pick<OAuthOptions, 'repo' | 'resource' | 'consentUrl' | 'extraResources'>;
   constructor(opts: OAuthOptions) {
     this.o = {
       accessTokenTtlSec: 15 * 60,
@@ -97,7 +99,7 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
   // --- 認可(ユーザー同意) ---
 
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
-    if (params.resource && params.resource.href !== this.o.resource.href) {
+    if (params.resource && params.resource.href !== this.o.resource.href && !(this.o.extraResources ?? []).includes(params.resource.href)) {
       throw new InvalidTargetError('このサーバーは指定された resource を提供しません');
     }
     const requested = (params.scopes ?? []).filter((s): s is Scope => (SCOPES as readonly string[]).includes(s));
@@ -233,6 +235,21 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
       resource: new URL(rec.resource),
       extra: { grantId: grant.id, tenantId: grant.tenantId, userId: grant.userId, clientName: grant.clientName },
     };
+  }
+
+  /**
+   * アプリ(リソースサーバー)向けのトークン検証(RFC 7662 相当)。宛先が合わないトークンは active:false。
+   * 失効・ユーザー無効・テナント停止はここでも即時に反映される(OS が唯一の真実)。理由は返さない。
+   */
+  async introspect(token: string, forResource: string): Promise<{ active: false } | { active: true; scope: string; client_id: string; exp: number; sub: string; tenant_id: string; aud: string; grant_id: string }> {
+    try {
+      const a = await this.verifyAccessToken(token);
+      if (a.resource?.href !== forResource) return { active: false };
+      const x = a.extra as { grantId: string; tenantId: string; userId: string };
+      return { active: true, scope: a.scopes.join(' '), client_id: a.clientId, exp: a.expiresAt ?? 0, sub: x.userId, tenant_id: x.tenantId, aud: forResource, grant_id: x.grantId };
+    } catch {
+      return { active: false };
+    }
   }
 
   async revokeToken(client: OAuthClientInformationFull, request: OAuthTokenRevocationRequest): Promise<void> {

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Server } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -46,7 +46,15 @@ export class DevIdentityProvider implements IdentityProvider {
   }
 }
 
+/** アプリ・コネクタ(ADR-OS-0021)。アプリの資格情報は SHA-256 のみ保持し、宛先(resource)が一致するトークンだけ検証できる */
+export interface ConnectorApp {
+  id: string;
+  secretSha256: string;
+  resource: string;
+}
+
 export interface OsAppDeps {
+  connectors?: ConnectorApp[];
   repo: Repository;
   provider: ShigotokuOAuthProvider;
   identity: IdentityProvider;
@@ -152,6 +160,24 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     } catch {
       res.status(400).type('html').send(page('エラー', '<p>認可リクエストが見つからないか、期限切れです。</p>'));
     }
+  });
+
+  // --- アプリ・コネクタ向けトークン検証(RFC 7662 相当。アプリ側がバックチャネルで呼ぶ) ---
+  app.post('/oauth/introspect', express.urlencoded({ extended: false }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const m = /^Basic (.+)$/.exec(String(req.headers.authorization ?? ''));
+    const [id, secret] = m ? Buffer.from(m[1]!, 'base64').toString('utf8').split(/:(.*)/s) : [];
+    const connector = (deps.connectors ?? []).find((c) => c.id === id);
+    const given = createHash('sha256').update(secret ?? '').digest();
+    const want = Buffer.from(connector?.secretSha256 ?? '0'.repeat(64), 'hex');
+    if (!connector || want.length !== given.length || !timingSafeEqual(given, want)) {
+      audit({ event: 'rejected', reason: 'connector_auth_failed' });
+      return void res.status(401).json({ error: 'invalid_client' });
+    }
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const r = await deps.provider.introspect(token, connector.resource);
+    audit({ event: 'connector_introspect', connector_id: connector.id, active: r.active });
+    res.json(r);
   });
 
   // --- 一般ユーザー向け画面 ---

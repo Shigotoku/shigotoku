@@ -55,7 +55,7 @@ beforeEach(async () => {
   base = `http://localhost:${port}`;
   mcpUrl = new URL(`${base}/mcp`);
 
-  provider = new ShigotokuOAuthProvider({ repo, resource: mcpUrl, consentUrl: new URL(`${base}/oauth/consent`), now: () => clock });
+  provider = new ShigotokuOAuthProvider({ repo, resource: mcpUrl, consentUrl: new URL(`${base}/oauth/consent`), now: () => clock, extraResources: [BUZZ] });
   const app = createOsApp({
     repo,
     provider,
@@ -66,6 +66,7 @@ beforeEach(async () => {
     mcpUrl,
     devLogin: true,
     audit: (e) => audits.push(e),
+    connectors: [{ id: 'buzzit', secretSha256: createHash('sha256').update('s3cret').digest('hex'), resource: BUZZ }],
   });
   server = await listen(app, port);
 });
@@ -73,6 +74,7 @@ afterEach(async () => {
   await new Promise((r) => server.close(r));
 });
 
+const BUZZ = 'https://buzzit.example/mcp';
 const b64 = (b: Buffer) => b.toString('base64url');
 
 interface Conn {
@@ -83,7 +85,7 @@ interface Conn {
 }
 
 /** 実クライアント相当の OAuth フロー(登録 → 認可 → 同意 → トークン) */
-async function connect(userId: string, opts: { write?: boolean; name?: string; verifier?: string } = {}): Promise<Conn> {
+async function connect(userId: string, opts: { write?: boolean; name?: string; verifier?: string; resource?: string } = {}): Promise<Conn> {
   const reg = await (
     await fetch(`${base}/register`, {
       method: 'POST',
@@ -107,7 +109,7 @@ async function connect(userId: string, opts: { write?: boolean; name?: string; v
     code_challenge_method: 'S256',
     state: 'st',
     scope: 'files:read files:write',
-    resource: mcpUrl.href,
+    resource: opts.resource ?? mcpUrl.href,
   });
   const a = await fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
   expect(a.status).toBe(302);
@@ -130,7 +132,7 @@ async function connect(userId: string, opts: { write?: boolean; name?: string; v
       code_verifier: opts.verifier ?? verifier,
       client_id: reg.client_id,
       redirect_uri: REDIRECT,
-      resource: mcpUrl.href,
+      resource: opts.resource ?? mcpUrl.href,
     }),
   });
   const tok = await t.json();
@@ -866,5 +868,83 @@ describe('メンバー・使用量・監査ログ(管理者向け)', () => {
     expect(r.months.length).toBe(6);
     expect(r.months[0]!.period).toBe(new Date().toISOString().slice(0, 7));
     expect(r.monthlyLimit).toBeGreaterThan(0);
+  });
+});
+
+describe('必須受入試験(模擬クライアント: ChatGPT / Cursor。実クライアントは GCP 整備後)', () => {
+  it('ChatGPT が資料 A を保存 → Cursor が A を読んで B を保存 → ChatGPT が B を読む → OS で A・B を確認 → 越境・解除後は拒否', async () => {
+    const chatgpt = await connect('u1', { write: true, name: 'ChatGPT' });
+    const cursor = await connect('u1', { write: true, name: 'Cursor' });
+    const other = await connect('u2', { write: true, name: 'ChatGPT' });
+
+    const a = await save(chatgpt.access, '資料A', 'accept-A');
+    expect(a.isError).toBe(false);
+    expect(a.body.data.source_client).toBe('ChatGPT');
+
+    const readA = await readDoc(cursor.access, a.body.data.document_id);
+    expect(readA.body.data.content).toContain('資料A');
+    const b = await call(cursor.access, 'save_document', { title: '資料B(Aのレビュー用)', content: `# 資料B\nAを読みました: ${readA.body.data.content.slice(0, 10)}`, idempotency_key: 'accept-B' });
+    expect(b.isError).toBe(false);
+    expect(b.body.data.source_client).toBe('Cursor');
+
+    const readB = await readDoc(chatgpt.access, b.body.data.document_id);
+    expect(readB.body.data.content).toContain('資料B');
+
+    const list = (await (await fetch(`${base}/api/artifacts`, { headers: { cookie: 'sgk_dev_user=u1' } })).json()) as { artifacts: Array<{ id: string; sourceClient: string }> };
+    const clients = list.artifacts.map((x) => x.sourceClient);
+    expect(clients).toEqual(expect.arrayContaining(['ChatGPT', 'Cursor']));
+
+    // 別テナントは A・B を読めない / 見えない
+    expect((await readDoc(other.access, a.body.data.document_id)).isError).toBe(true);
+    expect((await readDoc(other.access, b.body.data.document_id)).isError).toBe(true);
+    const otherList = (await (await fetch(`${base}/api/artifacts`, { headers: { cookie: 'sgk_dev_user=u2' } })).json()) as { artifacts: unknown[] };
+    expect(otherList.artifacts.some((x) => JSON.stringify(x).includes('資料'))).toBe(false);
+
+    // 接続解除後は拒否(Cursor だけ解除。ChatGPT は継続)
+    const conns = (await (await fetch(`${base}/api/connections`, { headers: { cookie: 'sgk_dev_user=u1' } })).json()) as { connections: Array<{ id: string; client: string; revokedAt?: string }> };
+    const cur = conns.connections.find((x) => x.client === 'Cursor' && !x.revokedAt)!;
+    expect((await fetch(`${base}/api/connections/${cur.id}/revoke`, { method: 'POST', headers: { cookie: 'sgk_dev_user=u1', 'x-requested-with': 'shigotoku' } })).status).toBe(200);
+    await expect(mcp(cursor.access)).rejects.toThrow();
+    expect((await readDoc(chatgpt.access, a.body.data.document_id)).isError).toBe(false);
+  });
+});
+
+describe('アプリ・コネクタ(ADR-OS-0021 のスパイク: OS 発行トークンをアプリが検証する)', () => {
+  const introspect = (token: string, auth = 'Basic ' + Buffer.from('buzzit:s3cret').toString('base64')) =>
+    fetch(`${base}/oauth/introspect`, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }) });
+
+  it('アプリ宛てのトークンは、そのアプリだけが検証でき、テナント・ユーザー・権限が分かる。OS の MCP には使えない', async () => {
+    const c = await connect('u1', { resource: BUZZ });
+    const r = (await (await introspect(c.access)).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ active: true, sub: 'u1', tenant_id: 't1', aud: BUZZ });
+    expect(String(r.scope)).toContain('files:read');
+    await expect(mcp(c.access)).rejects.toThrow(); // 宛先が違うトークンは OS の MCP で使えない
+  });
+
+  it('OS 宛てのトークンをアプリが検証しても active:false(宛先の取り違えを防ぐ)', async () => {
+    const os = await connect('u1');
+    expect(await (await introspect(os.access)).json()).toEqual({ active: false });
+  });
+
+  it('アプリの資格情報が違う・不明なら 401。未登録の宛先への発行は拒否される', async () => {
+    const c = await connect('u1', { resource: BUZZ });
+    expect((await introspect(c.access, 'Basic ' + Buffer.from('buzzit:wrong').toString('base64'))).status).toBe(401);
+    expect((await introspect(c.access, 'Basic ' + Buffer.from('nobody:s3cret').toString('base64'))).status).toBe(401);
+    expect((await introspect(c.access, 'Bearer x')).status).toBe(401);
+    await expect(connect('u1', { resource: 'https://evil.example/mcp' })).rejects.toThrow();
+  });
+
+  it('接続解除・メンバー削除・テナント停止は、アプリ側の検証にも即時に反映される', async () => {
+    const c = await connect('u1', { resource: BUZZ });
+    expect(((await (await introspect(c.access)).json()) as { active: boolean }).active).toBe(true);
+    await provider.revokeGrant(c.grantId);
+    expect(await (await introspect(c.access)).json()).toEqual({ active: false });
+    const c3 = await connect('u3', { resource: BUZZ });
+    repo.users.set('u3', { ...repo.users.get('u3')!, status: 'removed' });
+    expect(await (await introspect(c3.access)).json()).toEqual({ active: false });
+    const c2 = await connect('u2', { resource: BUZZ });
+    repo.tenants.set('t2', { ...repo.tenants.get('t2')!, status: 'suspended' });
+    expect(await (await introspect(c2.access)).json()).toEqual({ active: false });
+    expect(JSON.stringify(audits)).not.toContain(c.access); // 監査ログにトークンを残さない
   });
 });
