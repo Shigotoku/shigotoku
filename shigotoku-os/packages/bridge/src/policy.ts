@@ -17,6 +17,8 @@ export const BridgeConfigSchema = z.strictObject({
   cursorCommand: z.string().default('cursor-agent'),
   /** CLI の固定引数(例: grok なら ['--always-approve'])。依頼側からは指定できない */
   cursorArgs: z.array(z.string()).default([]),
+  /** 作業ブランチの分岐元 */
+  cursorBaseBranch: z.string().regex(/^[A-Za-z0-9._\/-]+$/).default('main'),
   limits: z
     .strictObject({
       timeoutMs: z.number().int().min(1_000).max(60 * 60_000).default(15 * 60_000),

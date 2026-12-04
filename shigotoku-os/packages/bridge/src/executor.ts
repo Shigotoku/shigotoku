@@ -70,9 +70,11 @@ export class CursorCliExecutor implements Executor {
   readonly name = 'cursor-cli';
   private readonly command: string;
   private readonly baseArgs: string[];
-  constructor(command = 'cursor-agent', baseArgs: string[] = []) {
+  private readonly baseBranch: string;
+  constructor(command = 'cursor-agent', baseArgs: string[] = [], baseBranch = 'main') {
     this.command = command;
     this.baseArgs = baseArgs;
+    this.baseBranch = baseBranch;
   }
 
   async execute(ctx: ExecutionContext): Promise<ExecutionOutcome> {
@@ -80,6 +82,8 @@ export class CursorCliExecutor implements Executor {
 
     const status = await git(['status', '--porcelain']);
     if (status.stdout.trim()) throw new Error('作業ツリーに未コミットの変更があるため中止しました');
+    // 作業ブランチが積み上がらないよう、毎回基点ブランチから分岐する
+    await git(['checkout', this.baseBranch]);
 
     const branch = workBranchName(ctx.job.jobId, ctx.job.attempt);
     await git(['checkout', '-b', branch]);

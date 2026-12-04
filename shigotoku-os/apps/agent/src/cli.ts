@@ -37,7 +37,7 @@ async function loadConfig(path: string): Promise<BridgeConfig> {
 }
 
 function makeExecutor(c: BridgeConfig): Executor {
-  return c.executor === 'cursor-cli' ? new CursorCliExecutor(c.cursorCommand, c.cursorArgs) : new MockExecutor();
+  return c.executor === 'cursor-cli' ? new CursorCliExecutor(c.cursorCommand, c.cursorArgs, c.cursorBaseBranch) : new MockExecutor();
 }
 
 async function main(argv: string[]): Promise<number> {
