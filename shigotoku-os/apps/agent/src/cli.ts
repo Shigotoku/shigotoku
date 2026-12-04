@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   BridgeConfigSchema,
   BridgeError,
-  CursorCliExecutor,
+  ADAPTERS,
+  CliExecutor,
+  resolveExecutorSettings,
   FsJobStore,
   MockExecutor,
   Runner,
@@ -37,7 +39,17 @@ async function loadConfig(path: string): Promise<BridgeConfig> {
 }
 
 function makeExecutor(c: BridgeConfig): Executor {
-  return c.executor === 'cursor-cli' ? new CursorCliExecutor(c.cursorCommand, c.cursorArgs, c.cursorBaseBranch) : new MockExecutor();
+  if (c.executor === 'mock') return new MockExecutor();
+  const s = resolveExecutorSettings(c);
+  return new CliExecutor({
+    adapter: ADAPTERS[c.executor]!,
+    command: s.command,
+    args: s.args,
+    baseBranch: s.baseBranch,
+    worktreeRoot: join(c.bridgeRoot, 'worktrees'),
+    isolatedVerification: c.isolation === 'verification',
+    passEnv: c.passEnv,
+  });
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -67,7 +79,6 @@ async function main(argv: string[]): Promise<number> {
       repositories: { 'sample-repo': { path: '/path/to/registered/clone' } },
       autoRun: false,
       executor: 'mock',
-      cursorCommand: 'cursor-agent',
       limits: { timeoutMs: 900000, maxRunsPerDay: 20 },
     };
     try {

@@ -82,6 +82,7 @@ export class Runner {
       const outcome = await this.executor.execute({ job, repoPath: repo.path, timeoutMs: this.config.limits.timeoutMs });
       const done = await this.store.submitResult(job.jobId, {
         ...outcome,
+        executor: outcome.executor ?? this.executor.name,
         jobId: job.jobId,
         completedAt: this.now().toISOString(),
       });
@@ -96,6 +97,7 @@ export class Runner {
   /** autoRun が true のときだけ繰り返す。停止・上限・停止要求で終了 */
   async watch(opts: { intervalMs: number; signal?: AbortSignal; onEvent?: (o: RunOutcome) => void }): Promise<void> {
     if (!this.config.autoRun) throw new Error('autoRun が OFF です(設定で明示的に有効化してください)');
+    if (!this.config.unattendedApproved) throw new Error('unattendedApproved が false です(無人運転の契約条件と費用上限を人が確認するまで常時運転は開始しません)');
     while (!opts.signal?.aborted) {
       const o = await this.runOnce();
       opts.onEvent?.(o);

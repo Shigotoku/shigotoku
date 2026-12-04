@@ -37,7 +37,11 @@ node apps/agent/src/cli.ts init     # bridge.config.json を作成(Git に入れ
 | `bridgeRoot` | 試験専用フォルダ(Drive for desktop の同期フォルダ等) |
 | `repositories` | **人間が登録**した許可リスト `{ "id": { "path": "ローカルのクローン" } }`。依頼は ID でしか指定できない |
 | `autoRun` | 既定 `false`。`watch` を使うときだけ `true` |
-| `executor` | `mock`(既定)または `cursor-cli` |
+| `executor` | AI 実行エンジン(アダプター): `mock`(既定) / `cursor-cli` / `grok-cli`。CLI の追加はアダプター(コマンド名と引数の組み立て)を足すだけ |
+| `executorCommand` / `executorArgs` / `baseBranch` | 汎用設定。旧 `cursorCommand` / `cursorArgs` / `cursorBaseBranch` も読める(後方互換。新設定が優先) |
+| `isolation` | 既定 `none`。`--always-approve` 等の auto-approve 系引数は `verification` でしか構築できず、さらに remote を持つリポジトリでは実行時に拒否される |
+| `passEnv` | CLI に渡す環境変数名。既定は許可リスト方式(クラウド・Git・API の資格情報は渡さない) |
+| `unattendedApproved` | 既定 `false`。`true` にするまで `watch`(常時運転)は開始しない。契約条件と費用上限を人が確認してから |
 | `limits` | `timeoutMs`、`maxRunsPerDay` |
 
 ## コマンド
@@ -82,7 +86,7 @@ node apps/agent/src/cli.ts init     # bridge.config.json を作成(Git に入れ
 
 ## Cursor CLI(`executor: cursor-cli`)
 
-実装は `cursor-agent -p "<prompt>"` を、引数配列(シェル非経由)で起動する。**2026-12-04 に Grok Build CLI(`grok` 2.0.9, Windows)で実機検証済み**(下記)。確認項目:
+実装は各 CLI を `-p <prompt>` で、引数配列(シェル非経由)で起動する(アダプター方式)。確認項目:
 
 1. CLI のインストール・認証方法(ログインか API キーか)。
 2. 非対話実行の引数・出力形式(`-p` で良いか)。
@@ -91,14 +95,22 @@ node apps/agent/src/cli.ts init     # bridge.config.json を作成(Git に入れ
 
 実行前に、作業ツリーが clean であること、作業ブランチ `bridge/<jobId>-a<attempt>` を新規作成することを確認する。`main` へは push しない(コードにも push 処理は無い)。
 
-### 実機検証結果(2026-12-04、隔離した検証リポジトリ `Desktop/bridge-verify`)
+### 実行方式(2026-12-04)
+- ジョブごとに基点コミットを固定(``result.baseCommit``。修正依頼でも同じコミット)し、``<bridgeRoot>/worktrees/<jobId>-aN`` の独立 git worktree で CLI を実行する。元のクローンの作業ツリー・ブランチは動かない。作業ブランチ ``bridge/<jobId>-aN`` にコミットし、worktree は終了時に削除する。
+- 結果には実行した CLI(``result.executor``)を記録し、CLI ごとの試験結果を区別する。
 
-- 設定: `cursorCommand` に `grok.exe` のフルパス、`cursorArgs` に `["--always-approve","--max-turns","8"]`(固定引数。依頼側からは指定不可)。サインインはブラウザ認証、以降は `grok -p` が非対話で動く。
-- 成功: 取得→指示読込→作業ブランチ作成→変更・自己テスト→コミット→REVIEW_REQUIRED(約 20 秒)。変更は `add.mjs` と `README.md` のみ、main は無変更。
-- 重複防止(同じ idempotencyKey は既存を返す)、STOP(`kill_switch` で実行拒否)、解除、review→requeue(attempt 加算)、タイムアウト(3 秒設定で FAILED)を確認。
-- 注意: 2 件目のジョブは 1 件目の作業ブランチから分岐した(ブランチが積み上がる)。実運用では各ジョブ前に基点ブランチへ戻す改善が必要。
-- 未確認: 契約上の無人実行可否・費用上限(利用規約の確認は人が行う)、WSL、結果の Drive 保存(実 CLI 経由)、最大試行 3 回の実 CLI 通し。
+### 実機検証結果(CLI ごとに区別)
+| CLI | 状態 |
+|---|---|
+| **Grok Build CLI**(``grok`` 2.0.9, Windows) | 実機検証済み。単体: 取得→変更→自己テスト→コミット、重複防止、STOP、requeue、タイムアウト。**実 Drive 連携 + 修正依頼 3 往復(``npm run live:bridge:cli``)も PASS**(指示書・結果・レビューを実 Drive に保存、3 回目の修正依頼で上限により FAILED、基点コミット不変、main 無変更、worktree 残らず) |
+| **Cursor CLI**(``cursor-agent``) | **未検証**(この PC に未導入)。アダプターと偽 CLI での試験のみ |
 
+使い方: ``$env:BRIDGE_CLI='grok-cli'; $env:BRIDGE_CLI_COMMAND='<grok.exe のフルパス>'; npm run live:bridge:cli``(Cursor は ``BRIDGE_CLI=cursor-cli``)。
+
+### 隔離と制限の実際(過信しない)
+- 実装済み: 環境変数の許可リスト、auto-approve は ``isolation: verification`` かつ remote なしのリポジトリのみ、Grok は Web 検索を無効化、独立 worktree、push 処理なし、``unattendedApproved`` なしの常時運転拒否。
+- **未実装 = OS レベルの隔離**: ネットワーク遮断、実行可能コマンドの制限、ファイルアクセス制限(CLI は ``~`` 配下の資格情報ファイル、例: gcloud の ADC を読める)。auto-approve を使う検証は、専用 OS ユーザー(または VM/コンテナ)・資格情報なし・孤立クローンで行うこと。固定引数だけでは安全性は保証されない。
+- 未確認: 契約上の無人実行の可否・費用上限(人が確認)、WSL、Cursor CLI。常時自動運転は開始していない。
 ## 安全制限(実装済み)
 
 | 制限 | 実装 |

@@ -11,6 +11,7 @@
     "live:mcp": "node --experimental-strip-types apps/server/src/live/mcp-live.ts",
     "live:mcp:serve": "node --experimental-strip-types apps/server/src/live/mcp-live.ts serve",
     "live:bridge": "node --experimental-strip-types apps/server/src/live/bridge-live.ts",
+    "live:bridge:cli": "node --experimental-strip-types apps/server/src/live/bridge-live-cli.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "dev:server": "npm run dev -w @shigotoku-os/server",

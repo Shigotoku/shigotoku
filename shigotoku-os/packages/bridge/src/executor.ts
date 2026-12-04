@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { workBranchName } from './policy.ts';
 import type { Job, JobResult } from './schema.ts';
@@ -62,59 +65,136 @@ export function buildPrompt(job: Job, branch: string): string {
   ].join('\n');
 }
 
+/** 公式 CLI ごとの差(コマンド名・引数の組み立て)だけを持つアダプター。CLI を差し替えても Runner / ポリシーは変わらない */
+export interface CliAdapter {
+  readonly name: string;
+  readonly defaultCommand: string;
+  buildArgs(prompt: string, fixedArgs: string[]): string[];
+}
+
+export const CursorAdapter: CliAdapter = {
+  name: 'cursor-cli',
+  defaultCommand: 'cursor-agent',
+  buildArgs: (prompt, fixed) => [...fixed, '-p', prompt],
+};
+/** 実機検証済み: Grok Build CLI 2.0.9(Windows)。`-p` が非対話。Web 検索は常に無効化する */
+export const GrokAdapter: CliAdapter = {
+  name: 'grok-cli',
+  defaultCommand: 'grok',
+  buildArgs: (prompt, fixed) => [...fixed, '--disable-web-search', '-p', prompt],
+};
+export const ADAPTERS: Record<string, CliAdapter> = { 'cursor-cli': CursorAdapter, 'grok-cli': GrokAdapter };
+
+/** 承認なしで全ツールを実行させる系のフラグ。隔離された検証環境(remote の無いリポジトリ)以外では使わせない */
+export const AUTO_APPROVE_FLAGS = ['--always-approve', '--yolo', '--force', '-f', '--dangerously-skip-permissions', '--dangerously-bypass-approvals-and-sandbox'];
+export const hasAutoApprove = (args: string[]): boolean => args.some((a) => AUTO_APPROVE_FLAGS.includes(a));
+
+/** CLI に渡す環境変数は許可リスト方式。クラウド・Git・各種 API の資格情報は渡さない(ファイル上の資格情報までは防げない = 専用 OS ユーザーが必要) */
+const ENV_ALLOW = ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'SYSTEMROOT', 'COMSPEC', 'ComSpec', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM'];
+export function scrubbedEnv(source: NodeJS.ProcessEnv = process.env, extraAllow: string[] = []): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const k of [...ENV_ALLOW, ...extraAllow]) if (source[k] !== undefined) out[k] = source[k];
+  return out;
+}
+
+export interface CliExecutorOptions {
+  adapter: CliAdapter;
+  command?: string;
+  /** 固定引数。依頼からは指定できない */
+  args?: string[];
+  /** 作業ブランチの分岐元(ジョブごとに、この時点のコミットを固定する) */
+  baseBranch?: string;
+  /** ジョブごとの独立 worktree を作る場所 */
+  worktreeRoot?: string;
+  /** 隔離された検証環境であることの明示。auto-approve 系フラグにはこれが必須 */
+  isolatedVerification?: boolean;
+  /** CLI に追加で渡してよい環境変数名(例: API キー) */
+  passEnv?: string[];
+}
+
 /**
- * Cursor CLI の非対話実行(cursor-agent -p)。シェルを介さず引数配列で起動する。
- * 【未検証】実 CLI の引数・認証・契約条件は実機確認が必要(AI_BRIDGE_SETUP.md 参照)。
+ * 公式 CLI の非対話実行(アダプター方式)。シェルを介さず引数配列で起動する。
+ * ジョブごとに基点コミットを固定し、独立した git worktree で実行する(元のクローンの作業ツリーには触れない)。
  */
-export class CursorCliExecutor implements Executor {
-  readonly name = 'cursor-cli';
-  private readonly command: string;
-  private readonly baseArgs: string[];
-  private readonly baseBranch: string;
-  constructor(command = 'cursor-agent', baseArgs: string[] = [], baseBranch = 'main') {
-    this.command = command;
-    this.baseArgs = baseArgs;
-    this.baseBranch = baseBranch;
+export class CliExecutor implements Executor {
+  readonly name: string;
+  private readonly o: Required<Omit<CliExecutorOptions, 'command'>> & { command: string };
+
+  constructor(opts: CliExecutorOptions) {
+    this.name = opts.adapter.name;
+    this.o = {
+      adapter: opts.adapter,
+      command: opts.command ?? opts.adapter.defaultCommand,
+      args: opts.args ?? [],
+      baseBranch: opts.baseBranch ?? 'main',
+      worktreeRoot: opts.worktreeRoot ?? join(tmpdir(), 'shigotoku-bridge-worktrees'),
+      isolatedVerification: opts.isolatedVerification ?? false,
+      passEnv: opts.passEnv ?? [],
+    };
+    if (hasAutoApprove(this.o.args) && !this.o.isolatedVerification) {
+      throw new Error('auto-approve 系の引数は、隔離された検証環境(isolation: "verification")でのみ使えます');
+    }
   }
 
   async execute(ctx: ExecutionContext): Promise<ExecutionOutcome> {
-    const git = (args: string[]) => run('git', args, { cwd: ctx.repoPath, timeout: 60_000, windowsHide: true });
+    const git = (cwd: string, args: string[]) => run('git', args, { cwd, timeout: 60_000, windowsHide: true });
+    const main = ctx.repoPath;
 
-    const status = await git(['status', '--porcelain']);
-    if (status.stdout.trim()) throw new Error('作業ツリーに未コミットの変更があるため中止しました');
-    // 作業ブランチが積み上がらないよう、毎回基点ブランチから分岐する
-    await git(['checkout', this.baseBranch]);
-
-    const branch = workBranchName(ctx.job.jobId, ctx.job.attempt);
-    await git(['checkout', '-b', branch]);
-
-    const prompt = buildPrompt(ctx.job, branch);
-    const out = await run(this.command, [...this.baseArgs, '-p', prompt], {
-      cwd: ctx.repoPath,
-      timeout: ctx.timeoutMs,
-      signal: ctx.signal,
-      maxBuffer: 10 * 1024 * 1024,
-      windowsHide: true,
-    });
-
-    const changed = (await git(['status', '--porcelain'])).stdout
-      .split('\n')
-      .map((l) => l.slice(3).trim())
-      .filter(Boolean);
-    let gitCommit: string | undefined;
-    if (changed.length > 0) {
-      await git(['add', '-A']);
-      await git(['-c', 'user.name=shigotoku-bridge', '-c', 'user.email=bridge@invalid', 'commit', '-m', `bridge: ${ctx.job.jobId} attempt ${ctx.job.attempt}`]);
-      gitCommit = (await git(['rev-parse', 'HEAD'])).stdout.trim();
+    // auto-approve は remote を持たないリポジトリ(push 先が無い)にだけ許す
+    if (hasAutoApprove(this.o.args)) {
+      const remotes = (await git(main, ['remote'])).stdout.trim();
+      if (remotes) throw new Error('auto-approve は remote を持つリポジトリでは実行できません(検証用の孤立したクローンを使ってください)');
     }
-    return {
-      summary: out.stdout.trim().slice(0, 15_000) || '(出力なし)',
-      changedFiles: changed,
-      gitCommit,
-      testResults: undefined,
-      knownIssues: gitCommit ? [] : ['変更はありませんでした'],
-      artifactIds: [],
-      nextActions: [],
-    };
+
+    // 基点コミットはジョブ単位で固定(再実行・修正依頼でも同じコミットから分岐する)
+    const baseCommit = ctx.job.result?.baseCommit ?? (await git(main, ['rev-parse', '--verify', `${this.o.baseBranch}^{commit}`])).stdout.trim();
+    const branch = workBranchName(ctx.job.jobId, ctx.job.attempt);
+    const wt = join(this.o.worktreeRoot, `${ctx.job.jobId}-a${ctx.job.attempt}`);
+    await mkdir(this.o.worktreeRoot, { recursive: true });
+    await git(main, ['worktree', 'add', '-b', branch, wt, baseCommit]);
+
+    try {
+      const prompt = buildPrompt(ctx.job, branch);
+      const out = await run(this.o.command, this.o.adapter.buildArgs(prompt, this.o.args), {
+        cwd: wt,
+        env: scrubbedEnv(process.env, this.o.passEnv),
+        timeout: ctx.timeoutMs,
+        signal: ctx.signal,
+        maxBuffer: 10 * 1024 * 1024,
+        windowsHide: true,
+      });
+
+      const changed = (await git(wt, ['status', '--porcelain'])).stdout
+        .split('\n')
+        .map((l) => l.slice(3).trim())
+        .filter(Boolean);
+      let gitCommit: string | undefined;
+      if (changed.length > 0) {
+        await git(wt, ['add', '-A']);
+        await git(wt, ['-c', 'user.name=shigotoku-bridge', '-c', 'user.email=bridge@invalid', 'commit', '-m', `bridge: ${ctx.job.jobId} attempt ${ctx.job.attempt}`]);
+        gitCommit = (await git(wt, ['rev-parse', 'HEAD'])).stdout.trim();
+      }
+      return {
+        summary: out.stdout.trim().slice(0, 15_000) || '(出力なし)',
+        changedFiles: changed,
+        gitCommit,
+        baseCommit,
+        executor: this.name,
+        testResults: undefined,
+        knownIssues: gitCommit ? [] : ['変更はありませんでした'],
+        artifactIds: [],
+        nextActions: [],
+      };
+    } finally {
+      // worktree は片付ける(結果はブランチにコミット済み)。失敗時の未コミット変更は破棄される
+      await git(main, ['worktree', 'remove', '--force', wt]).catch(() => undefined);
+    }
+  }
+}
+
+/** 後方互換: 旧 CursorCliExecutor(command, baseArgs, baseBranch)。新規コードは CliExecutor + アダプターを使う */
+export class CursorCliExecutor extends CliExecutor {
+  constructor(command = 'cursor-agent', baseArgs: string[] = [], baseBranch = 'main', extra: Partial<CliExecutorOptions> = {}) {
+    super({ adapter: CursorAdapter, command, args: baseArgs, baseBranch, ...extra });
   }
 }

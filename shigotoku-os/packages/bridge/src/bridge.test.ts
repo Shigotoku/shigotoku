@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BridgeConfigSchema,
   BridgeError,
-  CursorCliExecutor,
+  CliExecutor,
+  CursorAdapter,
+  GrokAdapter,
+  scrubbedEnv,
+  resolveExecutorSettings,
   type Executor,
   FsJobStore,
   MockExecutor,
@@ -227,30 +231,84 @@ describe('緊急停止・異常終了・重複取得', () => {
   });
 });
 
-describe('Cursor CLI アダプター(偽 CLI + 実 git。実 Cursor は未検証)', () => {
-  it('作業ブランチでコミットし、main には触れない', async () => {
-    const git = (...a: string[]) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' });
+describe('CLI アダプター(偽 CLI + 実 git。実 CLI の結果は AI_BRIDGE_SETUP.md を参照)', () => {
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' });
+  const setup = () => {
     execFileSync('git', ['init', '-b', 'main', repo]);
     git('config', 'user.email', 't@t');
     git('config', 'user.name', 't');
     writeFileSync(join(repo, 'README.md'), 'hi\n');
     git('add', '-A');
     git('commit', '-m', 'init');
-    const mainHead = git('rev-parse', 'main').trim();
-
     const fake = join(dir, 'fake-cli.mjs');
     writeFileSync(fake, `import {appendFileSync} from 'node:fs'; appendFileSync('README.md','added\\n'); console.log('done');`);
+    return fake;
+  };
+
+  it('独立した worktree で作業ブランチにコミットし、元のクローンと main には触れない', async () => {
+    const fake = setup();
+    const mainHead = git('rev-parse', 'main').trim();
     const { job } = await store.submit(req());
-    const { runner } = mkRunner(new CursorCliExecutor(process.execPath, [fake]));
+    const wtRoot = join(dir, 'wt');
+    const { runner } = mkRunner(new CliExecutor({ adapter: CursorAdapter, command: process.execPath, args: [fake], worktreeRoot: wtRoot }));
     const o = await runner.runOnce();
     if (o.kind !== 'completed') throw new Error(JSON.stringify(o));
     expect(o.job.result?.changedFiles).toEqual(['README.md']);
     expect(o.job.result?.gitCommit).toMatch(/^[0-9a-f]{40}$/);
+    expect(o.job.result?.baseCommit).toBe(mainHead);
+    expect(o.job.result?.executor).toBe('cursor-cli');
     expect(git('rev-parse', 'main').trim()).toBe(mainHead);
-    expect(git('branch', '--show-current').trim()).toBe(`bridge/${job.jobId}-a1`);
+    expect(git('branch', '--show-current').trim()).toBe('main'); // 元のクローンは動かない
+    expect(git('status', '--porcelain').trim()).toBe(''); // 元の作業ツリーも無変更
+    expect(git('branch', '--list', `bridge/${job.jobId}-a1`).trim()).not.toBe('');
+    expect(git('worktree', 'list').trim().split('\n').length).toBe(1); // worktree は片付け済み
+  });
+
+  it('基点コミットはジョブ単位で固定(main が進んでも修正依頼は同じコミットから分岐)', async () => {
+    const fake = setup();
+    const base = git('rev-parse', 'main').trim();
+    const { job } = await store.submit(req());
+    const { runner } = mkRunner(new CliExecutor({ adapter: CursorAdapter, command: process.execPath, args: [fake], worktreeRoot: join(dir, 'wt') }));
+    const o1 = await runner.runOnce();
+    if (o1.kind !== 'completed') throw new Error(JSON.stringify(o1));
+    writeFileSync(join(repo, 'later.txt'), 'x');
+    git('add', '-A');
+    git('commit', '-m', 'main advanced');
+    await store.submitReview(job.jobId, { reviewer: 'chatgpt', verdict: 'revise', comments: 'もう一度' });
+    await store.requeueRevision(job.jobId);
+    const o2 = await runner.runOnce();
+    if (o2.kind !== 'completed') throw new Error(JSON.stringify(o2));
+    expect(o2.job.result?.baseCommit).toBe(base);
+    expect(o2.job.attempt).toBe(2);
+  });
+
+  it('auto-approve 系の引数は、隔離検証の明示なしでは構築できず、remote を持つリポジトリでも実行できない', async () => {
+    const fake = setup();
+    expect(() => new CliExecutor({ adapter: GrokAdapter, args: ['--always-approve'] })).toThrow(/検証環境/);
+    git('remote', 'add', 'origin', 'https://example.invalid/x.git');
+    const ex = new CliExecutor({ adapter: CursorAdapter, command: process.execPath, args: ['--always-approve', fake], isolatedVerification: true, worktreeRoot: join(dir, 'wt') });
+    await store.submit(req());
+    const { runner } = mkRunner(ex);
+    const o = await runner.runOnce();
+    expect(o.kind).toBe('failed');
+    expect(JSON.stringify(o)).toMatch(/remote/);
+  });
+
+  it('CLI に渡す環境変数は許可リスト方式(資格情報を渡さない)', () => {
+    const env = scrubbedEnv({ PATH: '/bin', GOOGLE_APPLICATION_CREDENTIALS: 'x', GH_TOKEN: 'y', AWS_SECRET_ACCESS_KEY: 'z', MY_KEY: 'k' } as NodeJS.ProcessEnv, ['MY_KEY']);
+    expect(env).toEqual({ PATH: '/bin', MY_KEY: 'k' });
+  });
+
+  it('旧設定(cursor*)も読め、新設定(executor*)が優先される。常時運転は unattendedApproved が必要', async () => {
+    const old = BridgeConfigSchema.parse({ tenantId: 't1', bridgeRoot: dir, cursorArgs: ['-a'], cursorBaseBranch: 'dev' });
+    expect(resolveExecutorSettings(old)).toEqual({ command: undefined, args: ['-a'], baseBranch: 'dev' });
+    const cur = BridgeConfigSchema.parse({ tenantId: 't1', bridgeRoot: dir, cursorArgs: ['-a'], executorArgs: ['-b'], executorCommand: 'x' });
+    expect(resolveExecutorSettings(cur)).toMatchObject({ command: 'x', args: ['-b'] });
+    const { runner } = mkRunner(new MockExecutor());
+    (runner as unknown as { config: unknown }).config = { ...config, autoRun: true, unattendedApproved: false };
+    await expect(runner.watch({ intervalMs: 10 })).rejects.toThrow(/unattendedApproved/);
   });
 });
-
 
 describe('同時取得(重複実行の防止)', () => {
   it('2 つのワーカーが同時に取得しても、1 件を 2 回実行しない(30 回繰り返し)', async () => {

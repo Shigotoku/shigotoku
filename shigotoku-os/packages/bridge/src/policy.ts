@@ -13,12 +13,26 @@ export const BridgeConfigSchema = z.strictObject({
   repositories: z.record(z.string(), RepositoryConfigSchema).default({}),
   /** 初期は OFF。bridge watch には true が必要 */
   autoRun: z.boolean().default(false),
-  executor: z.enum(['mock', 'cursor-cli']).default('mock'),
-  cursorCommand: z.string().default('cursor-agent'),
-  /** CLI の固定引数(例: grok なら ['--always-approve'])。依頼側からは指定できない */
-  cursorArgs: z.array(z.string()).default([]),
-  /** 作業ブランチの分岐元 */
-  cursorBaseBranch: z.string().regex(/^[A-Za-z0-9._\/-]+$/).default('main'),
+  /** AI 実行エンジン(アダプター)。mock / cursor-cli / grok-cli。CLI を追加するときはアダプターを足す */
+  executor: z.enum(['mock', 'cursor-cli', 'grok-cli']).default('mock'),
+  /** 汎用設定。未指定なら旧 cursor* 設定(後方互換)、さらに無ければアダプターの既定値 */
+  executorCommand: z.string().optional(),
+  /** CLI の固定引数。依頼側からは指定できない */
+  executorArgs: z.array(z.string()).optional(),
+  /** 作業ブランチの分岐元(ジョブごとにこの時点のコミットを固定する) */
+  baseBranch: z.string().regex(/^[A-Za-z0-9._\/-]+$/).optional(),
+  /** 'verification' = 隔離された検証環境(auto-approve 系の引数を許す唯一の条件。remote を持つリポジトリでは実行時にも拒否) */
+  isolation: z.enum(['none', 'verification']).default('none'),
+  /** CLI に追加で渡す環境変数名(既定は資格情報を渡さない許可リスト方式) */
+  passEnv: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).default([]),
+  /** 無人の常時運転(watch)を許すか。契約条件と費用上限を人が確認するまで false のまま */
+  unattendedApproved: z.boolean().default(false),
+  /** @deprecated executorCommand を使う(後方互換のため読み取りのみ) */
+  cursorCommand: z.string().optional(),
+  /** @deprecated executorArgs を使う(後方互換) */
+  cursorArgs: z.array(z.string()).optional(),
+  /** @deprecated baseBranch を使う(後方互換) */
+  cursorBaseBranch: z.string().regex(/^[A-Za-z0-9._\/-]+$/).optional(),
   limits: z
     .strictObject({
       timeoutMs: z.number().int().min(1_000).max(60 * 60_000).default(15 * 60_000),
@@ -27,6 +41,14 @@ export const BridgeConfigSchema = z.strictObject({
     .default({ timeoutMs: 15 * 60_000, maxRunsPerDay: 20 }),
 });
 export type BridgeConfig = z.output<typeof BridgeConfigSchema>;
+
+export function resolveExecutorSettings(c: BridgeConfig) {
+  return {
+    command: c.executorCommand ?? c.cursorCommand,
+    args: c.executorArgs ?? c.cursorArgs ?? [],
+    baseBranch: c.baseBranch ?? c.cursorBaseBranch ?? 'main',
+  };
+}
 
 export const WORK_BRANCH_PREFIX = 'bridge/';
 

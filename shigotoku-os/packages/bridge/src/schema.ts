@@ -40,6 +40,10 @@ export const JobResultSchema = z.strictObject({
   summary: z.string().max(20_000),
   changedFiles: z.array(z.string().max(500)).max(500).default([]),
   gitCommit: z.string().max(100).optional(),
+  /** ジョブごとに固定した基点コミット(修正依頼でも同じ) */
+  baseCommit: z.string().max(100).optional(),
+  /** 実行した CLI アダプター名(cursor-cli / grok-cli / mock)。実 CLI ごとの試験結果を区別するため */
+  executor: z.string().max(50).optional(),
   testResults: z.string().max(20_000).optional(),
   knownIssues: z.array(z.string().max(2_000)).max(100).default([]),
   artifactIds: z.array(ident).max(50).default([]),
