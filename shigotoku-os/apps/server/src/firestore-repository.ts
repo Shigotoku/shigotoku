@@ -45,6 +45,9 @@ export class FirestoreRepository implements Repository {
   async putTenant(t: Tenant): Promise<void> {
     await this.db.doc(`tenants/${t.id}`).set(t);
   }
+  async listTenants(): Promise<Tenant[]> {
+    return (await this.db.collection('tenants').get()).docs.map((d) => d.data() as Tenant);
+  }
   async getTenant(id: string): Promise<Tenant | null> {
     return this.read<Tenant>(`tenants/${id}`);
   }

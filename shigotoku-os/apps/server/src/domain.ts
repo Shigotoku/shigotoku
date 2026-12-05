@@ -170,6 +170,8 @@ export type OAuthKind = 'client' | 'txn' | 'code' | 'access' | 'refresh' | 'logi
 
 export interface Repository {
   getTenant(id: string): Promise<Tenant | null>;
+  /** 運営者用。全テナントの一覧(顧客向け API からは使わない) */
+  listTenants(): Promise<Tenant[]>;
   getUser(id: string): Promise<User | null>;
   putTenant(t: Tenant): Promise<void>;
   putUser(u: User): Promise<void>;
@@ -237,6 +239,9 @@ export class MemoryRepository implements Repository {
   private readonly tasks = new Map<string, Task>();
   private readonly events = new Map<string, CalendarEvent>();
 
+  async listTenants() {
+    return [...this.tenants.values()].map((t) => structuredClone(t));
+  }
   async getTenant(id: string) {
     return this.tenants.get(id) ?? null;
   }

@@ -40,7 +40,7 @@ aside{background:var(--dk);border-right:0;padding:1rem 0.75rem;overflow:auto;pos
 .ws{padding:0.375rem 0.625rem 0.875rem;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:0.625rem}.ws small{display:block;color:#94a3b8;font-size:0.85rem}.ws b{font-size:0.9375rem;color:#fff}
 aside h4{margin:0.875rem 0.625rem 4px;font-size:0.85rem;color:#64748b;font-weight:700;letter-spacing:.12em}
 .nv{display:flex;align-items:center;gap:0.5rem;padding:0.38rem 0.55rem;border-radius:0.625rem;cursor:pointer;color:#cbd5e1;border:0;background:none;width:100%;font:inherit;text-align:left}
-.nv:hover{background:rgba(255,255,255,.08);color:#fff}.nv.on{background:#ffa573;color:var(--ink);font-weight:800}
+.nv:hover{background:rgba(255,255,255,.08);color:#fff}.nv.on{background:#e8651a;color:#fff;font-weight:800}
 .nv .dot{width:1.375rem;height:1.375rem;border-radius:0.4375rem;background:rgba(255,165,115,.18);color:#ffc4a3;display:inline-flex;align-items:center;justify-content:center;font-size:0.85rem;font-weight:700;flex:none}
 .nv.on .dot{background:rgba(43,20,8,.15);color:var(--ink)}
 .nv.soon{color:#64748b}.nv.soon .dot{background:rgba(255,255,255,.06);color:#64748b}.nv .tag{margin-left:auto;font-size:0.85rem;color:#64748b;border:1px solid rgba(255,255,255,.15);border-radius:62.4375rem;padding:0 0.4375rem}main{padding:1.75rem;min-width:0;max-width:68.75rem;width:100%}
@@ -138,7 +138,7 @@ function route(){const h=(location.hash||'#/home').replace(/^#\\/?/,'');return h
 function renderSide(){const cur=route();const s=$('side');s.replaceChildren();
  const ws=el('div',undefined,'ws');ws.appendChild(el('small','ワークスペース'));ws.appendChild(el('b',S.me?S.me.tenantName:''));s.appendChild(ws);
  for(const n of NAV){if(n[0][0]==='@'){s.appendChild(el('h4',n[0].slice(1)));continue}
-  const b=el('button',undefined,'nv'+(cur===n[0]?' on':'')+(n[3]?' soon':''));b.appendChild(el('span',n[2],'dot'));b.appendChild(el('span',n[1]));if(n[3])b.appendChild(el('span','準備中','tag'));b.onclick=()=>go('/'+n[0]);s.appendChild(b)}}
+  const b=el('button',undefined,'nv'+(cur===n[0]?' on':'')+(n[3]?' soon':''));b.appendChild(el('span',n[1]));if(n[3])b.appendChild(el('span','準備中','tag'));b.onclick=()=>go('/'+n[0]);s.appendChild(b)}}
 
 async function loadCore(){
  const t0=new Date();const from=ymd(t0.getFullYear(),t0.getMonth(),1),to=ymd(t0.getFullYear(),t0.getMonth()+2,0);const [me,apps,areas,arts,conns,tasks,events,people]=await Promise.all([api('/api/me'),api('/api/apps'),api('/api/areas'),api('/api/artifacts'),api('/api/connections'),api('/api/tasks'),api('/api/events?from='+from+'&to='+to),api('/api/people')]);

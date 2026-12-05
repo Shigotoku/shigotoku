@@ -39,6 +39,10 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
     });
 
+    it('運営者用: テナントの一覧に登録済みのテナントが含まれる', async () => {
+      expect((await repo.listTenants()).map((t) => t.id)).toContain(T1);
+    });
+
     it('監査ログ: テナントごとに追記され、新しい順に読める(他テナントからは見えない)', async () => {
       const a = '2026-12-04T00:00:00.000Z';
       await repo.appendAudit(T1, { ts: a, event: 'first' }, Date.now() + 60_000);

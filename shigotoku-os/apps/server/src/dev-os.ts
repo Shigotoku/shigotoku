@@ -1,6 +1,7 @@
 // ローカル確認用(メモリ上のデータ・簡易ログイン)。本番では使わない。
 //   node apps/server/src/dev-os.ts   → http://localhost:8787
 //   /dev/login?user=u1 でログインし、MCP クライアントから http://localhost:8787/mcp に接続する
+import { createHash } from 'node:crypto';
 import { MemoryDriveClient, ScopedStorage } from '@shigotoku-os/storage';
 import { MemoryRepository } from './domain.ts';
 import { ShigotokuOAuthProvider } from './oauth.ts';
@@ -35,6 +36,7 @@ const app = createOsApp({
   issuerUrl: new URL(base),
   mcpUrl,
   devLogin: true,
+  operator: { tokenSha256: createHash('sha256').update('dev-operator').digest('hex') }, // 開発用の運営トークン: dev-operator(本番では使わない)
 });
 await listen(app, port);
 console.log(JSON.stringify({ event: 'started', mode: 'dev-os', base, login: `${base}/dev/login?user=u1` }));
