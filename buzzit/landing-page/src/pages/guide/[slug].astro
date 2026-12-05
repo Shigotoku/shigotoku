@@ -78,6 +78,9 @@ const crumbMid =
         )}
         <h1 class="font-display text-2xl font-bold tracking-tight text-[var(--color-buzz-title)] sm:text-3xl">{article.title}</h1>
         <p class="mt-3 text-neutral-600">{article.summary}</p>
+        {article.who && (
+          <p class="mt-4 inline-block border border-neutral-200 bg-white px-3 py-1.5 text-sm text-neutral-700"><strong>操作できる人:</strong> {article.who}</p>
+        )}
         <div class="guide-prose mt-8" set:html={body} />
 
         {article.kind === 'journey' && (
