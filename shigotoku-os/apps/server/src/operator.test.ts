@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRepository } from './domain.ts';
+import { DEFAULT_OPERATOR_POLICY } from '@shigotoku-os/core';
 import { mountOperator, parseTenantInput } from './operator.ts';
 
 const TOKEN = 'op-secret-token';
@@ -16,7 +17,7 @@ beforeEach(async () => {
   repo = new MemoryRepository();
   audits = [];
   const app = express();
-  mountOperator(app, repo, { tokenSha256: createHash('sha256').update(TOKEN).digest('hex') }, (e) => audits.push(e));
+  mountOperator(app, repo, { tokens: [{ email: 'admin@shigotoku.com', sha256: createHash('sha256').update(TOKEN).digest('hex') }, { email: 'staff@shigotoku.com', sha256: createHash('sha256').update('staff-token').digest('hex') }, { email: 'x@gmail.com', sha256: createHash('sha256').update('gmail-token').digest('hex') }], policy: DEFAULT_OPERATOR_POLICY }, (e) => audits.push(e));
   await new Promise<void>((r) => {
     server = app.listen(0, () => r());
   });
@@ -30,6 +31,19 @@ const H = (t = TOKEN) => ({ authorization: `Bearer ${t}`, 'content-type': 'appli
 const put = (id: string, body: unknown, t?: string) => fetch(`${base}/operator/api/tenants/${id}`, { method: 'PUT', headers: H(t), body: JSON.stringify(body) });
 
 describe('運営用の契約管理', () => {
+  it('入場は admin@shigotoku.com だけ。同じドメインの他の人・ドメイン外はトークンが正しくても 403', async () => {
+    expect((await fetch(`${base}/operator/api/tenants`, { headers: H() })).status).toBe(200);
+    expect((await fetch(`${base}/operator/api/tenants`, { headers: H('staff-token') })).status).toBe(403);
+    expect((await fetch(`${base}/operator/api/tenants`, { headers: H('gmail-token') })).status).toBe(403);
+    expect((await put('acme', { name: 'A', status: 'active', monthlyOpLimit: 100, contractedApps: [] }, 'staff-token')).status).toBe(403);
+    expect(await repo.getTenant('acme')).toBeNull();
+    expect(audits.filter((a) => a.event === 'operator_forbidden').map((a) => a.operator)).toContain('staff@shigotoku.com');
+  });
+  it('変更の記録に運営者のメールが残る', async () => {
+    const r = await put('acme', { name: 'A社', status: 'active', monthlyOpLimit: 100, contractedApps: [] });
+    expect(r.status).toBe(200);
+    expect(audits.find((a) => a.event === 'operator_tenant_created')?.operator).toBe('admin@shigotoku.com');
+  });
   it('トークンなし・違うトークンは拒否。続けて失敗すると一時的に拒否', async () => {
     expect((await fetch(`${base}/operator/api/tenants`)).status).toBe(401);
     expect((await fetch(`${base}/operator/api/tenants`, { headers: H('wrong') })).status).toBe(401);

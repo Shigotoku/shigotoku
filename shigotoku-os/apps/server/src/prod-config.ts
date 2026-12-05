@@ -1,5 +1,6 @@
 // 本番の設定を環境変数から組み立てる(値は Secret Manager 等から注入。コード・Git には入れない)。
 // 方針: 不備があれば起動しない(フェイルクローズ)。開発用ログインは本番では使えない。
+import { DEFAULT_OPERATOR_POLICY, type OperatorPolicy } from '@shigotoku-os/core';
 import type { LoginConfig } from './login.ts';
 import type { SsoApp } from './os-app.ts';
 import { analyticsFromEnv } from './analytics.ts';
@@ -11,8 +12,8 @@ export interface ProdConfig {
   login: LoginConfig;
   sso: SsoApp[];
   analytics?: { measurementId: string };
-  /** 運営者用の契約管理。運営用トークンの SHA-256。未設定なら /operator は存在しない */
-  operator?: { tokenSha256: string };
+  /** 運営者用の契約管理。運営者ごとのトークン(メール + SHA-256)と入場ポリシー。未設定なら /operator は存在しない */
+  operator?: { tokens: { email: string; sha256: string }[]; policy: OperatorPolicy };
   /** 秘密(OAuth クライアントの secret 等)の保存時暗号化に使う Cloud KMS の鍵名。本番では必須 */
   kmsKeyName?: string;
   /** CSRF トークンの共有鍵(複数インスタンスで共通) */
@@ -78,8 +79,8 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
   const driveScopes = scopesRaw ? scopesRaw.split(/[\s,]+/).filter(Boolean) : ['https://www.googleapis.com/auth/drive'];
   if (!driveScopes.every((s) => s.startsWith('https://www.googleapis.com/auth/drive'))) throw new ConfigError('SHIGOTOKU_DRIVE_SCOPES は Drive のスコープだけ指定できます');
 
-  const operator = (env.SHIGOTOKU_OPERATOR_TOKEN_SHA256 ?? '').trim().toLowerCase();
-  if (operator && !SHA256.test(operator)) throw new ConfigError('SHIGOTOKU_OPERATOR_TOKEN_SHA256 は SHA-256(16進 64 桁)で指定してください(トークンそのものは入れない)');
+  if ((env.SHIGOTOKU_OPERATOR_TOKEN_SHA256 ?? '').trim()) throw new ConfigError('SHIGOTOKU_OPERATOR_TOKEN_SHA256 は廃止しました。運営者ごとに SHIGOTOKU_OPERATOR_TOKENS(メール:SHA-256 をカンマ区切り)を使ってください');
+  const operator = parseOperator(env);
 
   const kmsKeyName = (env.SHIGOTOKU_KMS_KEY_NAME ?? '').trim();
   if (production && !kmsKeyName) throw new ConfigError('本番では SHIGOTOKU_KMS_KEY_NAME(秘密の暗号化に使う Cloud KMS の鍵名)が必要です');
@@ -96,11 +97,30 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
     login,
     sso: env.SHIGOTOKU_SSO_APPS?.trim() ? parseSso(env.SHIGOTOKU_SSO_APPS) : [],
     analytics: analyticsFromEnv(env),
-    operator: operator ? { tokenSha256: operator } : undefined,
+    operator,
     kmsKeyName: kmsKeyName || undefined,
     csrfSecret,
     driveScopes,
     impersonateServiceAccount: env.SHIGOTOKU_IMPERSONATE_SERVICE_ACCOUNT?.trim() || undefined,
     serviceAccountEmail: env.SHIGOTOKU_SERVICE_ACCOUNT_EMAIL?.trim() || undefined,
   };
+}
+/** 運営者の設定。SHIGOTOKU_OPERATOR_TOKENS = `メール:SHA-256` のカンマ区切り。入場できる人は、shigotoku.com かつ許可リスト(既定 admin@shigotoku.com のみ) */
+function parseOperator(env: NodeJS.ProcessEnv): ProdConfig['operator'] {
+  const raw = (env.SHIGOTOKU_OPERATOR_TOKENS ?? '').trim();
+  if (!raw) return undefined;
+  const tokens = raw.split(',').map((s) => {
+    const i = s.lastIndexOf(':');
+    const email = s.slice(0, i).trim().toLowerCase();
+    const sha256 = s.slice(i + 1).trim().toLowerCase();
+    if (i < 1 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !SHA256.test(sha256)) throw new ConfigError('SHIGOTOKU_OPERATOR_TOKENS は「メール:SHA-256(16進 64 桁)」のカンマ区切りで指定してください(トークンそのものは入れない)');
+    return { email, sha256 };
+  });
+  const emailsRaw = (env.SHIGOTOKU_OPERATOR_EMAILS ?? '').trim();
+  const policy: OperatorPolicy = {
+    ...DEFAULT_OPERATOR_POLICY,
+    emails: emailsRaw ? emailsRaw.split(/[\s,]+/).filter(Boolean).map((e) => e.toLowerCase()) : DEFAULT_OPERATOR_POLICY.emails,
+    domainOpen: (env.SHIGOTOKU_OPERATOR_DOMAIN_OPEN ?? '').trim().toLowerCase() === 'true',
+  };
+  return { tokens, policy };
 }

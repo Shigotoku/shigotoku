@@ -15,7 +15,19 @@ describe('本番設定(環境変数)', () => {
     expect(c.port).toBe(8080);
     expect(c.driveScopes).toEqual(['https://www.googleapis.com/auth/drive']);
   });
-  it('不備があれば起動させない', () => {
+  it('運営者の設定: 既定は admin@shigotoku.com のみ。形式の不備・旧変数は起動させない', () => {
+    const c = prodConfigFromEnv({ ...base, SHIGOTOKU_OPERATOR_TOKENS: `admin@shigotoku.com:${sha},Staff@shigotoku.com:${sha}` });
+    expect(c.operator?.tokens.map((t) => t.email)).toEqual(['admin@shigotoku.com', 'staff@shigotoku.com']);
+    expect(c.operator?.policy).toEqual({ emails: ['admin@shigotoku.com'], domain: 'shigotoku.com', domainOpen: false });
+    const open = prodConfigFromEnv({ ...base, SHIGOTOKU_OPERATOR_TOKENS: `admin@shigotoku.com:${sha}`, SHIGOTOKU_OPERATOR_DOMAIN_OPEN: 'true', SHIGOTOKU_OPERATOR_EMAILS: 'a@shigotoku.com,b@shigotoku.com' });
+    expect(open.operator?.policy.domainOpen).toBe(true);
+    expect(open.operator?.policy.emails).toEqual(['a@shigotoku.com', 'b@shigotoku.com']);
+    expect(prodConfigFromEnv(base).operator).toBeUndefined();
+    const bad = (env: Record<string, string>) => expect(() => prodConfigFromEnv(env)).toThrow(ConfigError);
+    bad({ ...base, SHIGOTOKU_OPERATOR_TOKENS: sha }); // メールなし
+    bad({ ...base, SHIGOTOKU_OPERATOR_TOKENS: 'admin@shigotoku.com:plain-token' }); // ハッシュではない
+    bad({ ...base, SHIGOTOKU_OPERATOR_TOKEN_SHA256: sha }); // 旧変数
+  });  it('不備があれば起動させない', () => {
     const bad = (env: Record<string, string>) => expect(() => prodConfigFromEnv(env)).toThrow(ConfigError);
     bad({});
     bad({ ...base, SHIGOTOKU_BASE_URL: 'http://os.example.com' });

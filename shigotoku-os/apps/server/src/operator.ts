@@ -1,15 +1,19 @@
 // 運営者用の契約管理(顧客には見せない・顧客用の API からは到達できない)。
-// - 環境変数 SHIGOTOKU_OPERATOR_TOKEN_SHA256(運営用トークンの SHA-256)を設定したときだけ有効。未設定なら存在しない(404)。
+// - 環境変数 SHIGOTOKU_OPERATOR_TOKENS(メール:トークンの SHA-256)を設定したときだけ有効。未設定なら存在しない(404)。
+// - 入場ポリシー: shigotoku.com のメールのみ。既定は admin@shigotoku.com だけ(SHIGOTOKU_OPERATOR_EMAILS / SHIGOTOKU_OPERATOR_DOMAIN_OPEN で変更)。
 // - 認証は Authorization: Bearer のみ(Cookie を使わないので CSRF の対象外)。失敗が続くと一時的に拒否する。
 // - すべての変更を監査ログに残す(トークン・本文は残さない)。
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
+import { isOperatorAllowed, type OperatorPolicy } from '@shigotoku-os/core';
 import { APP_CATALOG } from './apps-catalog.ts';
 import { newId, type Repository, type Tenant, type User } from './domain.ts';
 
 export interface OperatorConfig {
-  /** 運営用トークンの SHA-256(16進 64 桁)。トークン本体は保持しない */
-  tokenSha256: string;
+  /** 運営者ごとのトークン(メール + SHA-256 の 16進 64 桁)。トークン本体は保持しない。運営者の本人性はこのメールで決まる */
+  tokens: { email: string; sha256: string }[];
+  /** 入場ポリシー。既定は admin@shigotoku.com のみ(core の DEFAULT_OPERATOR_POLICY) */
+  policy: OperatorPolicy;
 }
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -59,9 +63,10 @@ export function parseTenantInput(id: string, b: Record<string, unknown>, current
   return { tenant: t };
 }
 
-export function mountOperator(app: Express, repo: Repository, cfg: OperatorConfig, audit: (e: Record<string, unknown>) => void): void {
-  if (!/^[0-9a-f]{64}$/.test(cfg.tokenSha256)) throw new Error('operator token hash is invalid');
-  const expected = Buffer.from(cfg.tokenSha256, 'hex');
+export function mountOperator(app: Express, repo: Repository, cfg: OperatorConfig, auditRaw: (e: Record<string, unknown>) => void): void {
+  if (!cfg.tokens.length || cfg.tokens.some((t) => !/^[0-9a-f]{64}$/.test(t.sha256) || !EMAIL_RE.test(t.email))) throw new Error('operator tokens are invalid');
+  const entries = cfg.tokens.map((t) => ({ email: t.email.trim().toLowerCase(), expected: Buffer.from(t.sha256, 'hex') }));
+  const audit = (e: Record<string, unknown>, res?: Response): void => auditRaw(res?.locals?.operator ? { ...e, operator: res.locals.operator } : e);
   const fails = new Map<string, { n: number; until: number }>();
 
   const ok = (req: Request, res: Response): boolean => {
@@ -72,8 +77,16 @@ export function mountOperator(app: Express, repo: Repository, cfg: OperatorConfi
       return false;
     }
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
-    if (m && timingSafeEqual(sha(m[1]!), expected)) {
+    const hit = m ? entries.find((x) => timingSafeEqual(sha(m[1]!), x.expected)) : undefined;
+    if (hit) {
       fails.delete(ip);
+      // トークンが正しくても、入場ポリシー(shigotoku.com かつ許可リスト)に合わない運営者は入れない
+      if (!isOperatorAllowed(hit.email, cfg.policy)) {
+        audit({ event: 'operator_forbidden', operator: hit.email });
+        res.status(403).json({ error: 'forbidden' });
+        return false;
+      }
+      res.locals.operator = hit.email;
       return true;
     }
     fails.set(ip, { n: (f && Date.now() < f.until ? f.n : 0) + 1, until: Date.now() + 60_000 });
@@ -112,7 +125,7 @@ export function mountOperator(app: Express, repo: Repository, cfg: OperatorConfi
       if (used > t.seatLimit) return void res.status(409).json({ error: 'seat_limit_below_usage', message: '現在のアカウント数より少ない席数にはできません' });
     }
     await repo.putTenant(t);
-    audit({ event: current ? 'operator_tenant_updated' : 'operator_tenant_created', tenant_id: id, contracted: t.contractedApps?.length ?? 0, seat_limit: t.seatLimit ?? null, status: t.status });
+    audit({ event: current ? 'operator_tenant_updated' : 'operator_tenant_created', tenant_id: id, contracted: t.contractedApps?.length ?? 0, seat_limit: t.seatLimit ?? null, status: t.status }, res);
     res.json({ tenant: t, created: !current });
   });
 
@@ -129,7 +142,7 @@ export function mountOperator(app: Express, repo: Repository, cfg: OperatorConfi
     if (tenant.seatLimit !== undefined && users.filter((u) => u.status === 'active').length >= tenant.seatLimit) return void res.status(409).json({ error: 'seat_limit', message: '席数の上限に達しています' });
     const owner: User = { id: newId('usr'), tenantId: id, email, role: 'owner', status: 'active' };
     await repo.putUser(owner);
-    audit({ event: 'operator_owner_issued', tenant_id: id, target_user_id: owner.id });
+    audit({ event: 'operator_owner_issued', tenant_id: id, target_user_id: owner.id }, res);
     res.json({ user: { id: owner.id, email, role: 'owner' } });
   });
 }
