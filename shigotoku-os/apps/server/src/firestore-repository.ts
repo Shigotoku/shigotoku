@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Firestore, type DocumentData } from '@google-cloud/firestore';
-import { OsError, type Artifact, type AreaAcl, type CalendarEvent, type Task, type OAuthKind, type DriveBinding, type Grant, type Operation, type Repository, type Tenant, type User } from './domain.ts';
+import { OsError, type Artifact, type AreaAcl, type CalendarEvent, type Task, type OAuthKind, type DriveBinding, type Grant, type Group, type Operation, type Repository, type Tenant, type User } from './domain.ts';
 
 /**
  * Firestore 実装(東京リージョン想定)。【エミュレータ未実行: 本 PC に Java/firebase-tools がないため、
@@ -13,6 +13,7 @@ import { OsError, type Artifact, type AreaAcl, type CalendarEvent, type Task, ty
  *   tenants/{tid}/usage/{period}            月次使用量
  *   tenants/{tid}/areaAcls/{areaId}         領域の閲覧設定
  *   tenants/{tid}/tasks/{id}, events/{id}   タスク・予定
+ *   tenants/{tid}/groups/{id}               グループ(部署・チーム)
  *   tenants/{tid}/audit/{ts-乱数}            監査ログ(追記のみ。expireAt に TTL ポリシーを設定して期限後に自動削除)
  *   tenantBindings/{tid}               ワークスペース共有フォルダ
  *   folderClaims/{folderId}            フォルダの専有(他テナントによる取り違え登録を原子的に防ぐ)
@@ -166,6 +167,15 @@ export class FirestoreRepository implements Repository {
       const { expireAt: _e, ...rest } = d.data();
       return rest;
     });
+  }
+  async putGroup(g: Group): Promise<void> {
+    await this.db.doc(('tenants/' + g.tenantId + '/groups/' + g.id)).set(g as unknown as DocumentData);
+  }
+  async listGroups(tenantId: string): Promise<Group[]> {
+    return (await this.db.collection(('tenants/' + tenantId + '/groups')).get()).docs.map((d) => d.data() as Group);
+  }
+  async deleteGroup(tenantId: string, id: string): Promise<void> {
+    await this.db.doc(('tenants/' + tenantId + '/groups/' + id)).delete();
   }
   async deleteTask(tenantId: string, id: string): Promise<void> {
     await this.db.doc(`tenants/${tenantId}/tasks/${id}`).delete();

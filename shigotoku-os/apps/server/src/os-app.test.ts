@@ -1019,7 +1019,38 @@ describe('領域ごとの閲覧制限(労務などの機微な資料)', () => {
     await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] });
     expect(await search('u3', '給与明細')).toEqual([]);
   });
-  it('AI(MCP)経由でも同じ制限: 検索・読取・保存先の指定ができない', async () => {
+  it('グループ単位の許可: グループに入っているメンバーだけが見える。外す・グループを消すと見えなくなる', async () => {
+    const mk = async (body: unknown) => (await fetch(`${base}/api/groups`, { method: 'POST', headers: H('u1'), body: JSON.stringify(body) })).json() as Promise<{ group: { id: string } }>;
+    const g = (await mk({ name: '労務チーム', memberIds: ['u3'] })).group;
+    await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [], allowedGroupIds: [g.id] });
+    expect(await search('u3', '給与明細')).toContain('pay1');
+    const c = await connect('u3', { write: true, name: 'ChatGPT' });
+    expect((await call(c.access, 'read_document', { document_id: 'pay1' })).isError).toBe(false); // AI 経由でも同じ
+    // メンバーを外すと見えない
+    expect((await fetch(`${base}/api/groups/${g.id}`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ memberIds: [] }) })).status).toBe(200);
+    expect(await search('u3', '給与明細')).toEqual([]);
+    // 戻してからグループを消すと、領域の許可からも消える
+    await fetch(`${base}/api/groups/${g.id}`, { method: 'POST', headers: H('u1'), body: JSON.stringify({ memberIds: ['u3'] }) });
+    expect(await search('u3', '給与明細')).toContain('pay1');
+    expect((await fetch(`${base}/api/groups/${g.id}`, { method: 'DELETE', headers: H('u1') })).status).toBe(200);
+    expect(await search('u3', '給与明細')).toEqual([]);
+    const areas = (await (await fetch(`${base}/api/areas`, { headers: H('u1') })).json()) as { areas: Array<{ id: string; allowedGroupIds?: string[] }> };
+    expect(areas.areas.find((a) => a.id === 'labor')?.allowedGroupIds).toEqual([]);
+    expect(audits.map((a) => a.event)).toEqual(expect.arrayContaining(['group_created', 'group_updated', 'group_deleted']));
+  });
+  it('グループの操作は管理者のみ。別テナントの人・存在しないグループ・不正な入力は拒否される', async () => {
+    const post = (u: string, path: string, body: unknown, method = 'POST') => fetch(`${base}${path}`, { method, headers: H(u), body: method === 'DELETE' ? undefined : JSON.stringify(body) });
+    expect((await post('u3', '/api/groups', { name: 'x', memberIds: [] })).status).toBe(403);
+    expect((await fetch(`${base}/api/groups`, { headers: H('u3') })).status).toBe(403);
+    expect((await post('u1', '/api/groups', { name: '', memberIds: [] })).status).toBe(400);
+    expect((await post('u1', '/api/groups', { name: 'x', memberIds: ['u2'] })).status).toBe(400); // 別テナントの人は入れられない
+    expect((await post('u1', '/api/groups', { name: 'x', memberIds: ['nobody'] })).status).toBe(400);
+    const g = ((await (await post('u1', '/api/groups', { name: '営業部', memberIds: ['u3'] })).json()) as { group: { id: string } }).group;
+    expect((await post('u1', '/api/groups', { name: '営業部', memberIds: [] })).status).toBe(409); // 同名
+    expect((await post('u2', `/api/groups/${g.id}`, { name: 'y' })).status).toBe(404); // 別テナントからは見えない
+    expect((await post('u2', `/api/groups/${g.id}`, {}, 'DELETE')).status).toBe(404);
+    expect((await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [], allowedGroupIds: ['nonexistent'] })).status).toBe(400);
+  });  it('AI(MCP)経由でも同じ制限: 検索・読取・保存先の指定ができない', async () => {
     await setArea('u1', 'labor', { folderId: 'F_labor', restricted: true, allowedUserIds: [] });
     const c = await connect('u3', { write: true, name: 'ChatGPT' });
     const s = await call(c.access, 'search_documents', { query: '給与明細' });

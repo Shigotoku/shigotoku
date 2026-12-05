@@ -129,8 +129,18 @@ export interface AreaAcl {
   folderId?: string;
   restricted: boolean;
   allowedUserIds: string[];
+  /** 許可するグループ(部署・チームなど)。そのグループのメンバーも見られる */
+  allowedGroupIds?: string[];
   updatedBy: string;
   updatedAt: string;
+}
+
+/** グループ(部署・チームなど。階層はなく、1 人が複数に入れる)。領域の閲覧許可を、人ごとではなくグループ単位で行うために使う */
+export interface Group {
+  id: string;
+  tenantId: string;
+  name: string;
+  memberIds: string[];
 }
 
 export interface Task {
@@ -200,6 +210,9 @@ export interface Repository {
 
   putAreaAcl(a: AreaAcl): Promise<void>;
   listAreaAcls(tenantId: string): Promise<AreaAcl[]>;
+  putGroup(g: Group): Promise<void>;
+  listGroups(tenantId: string): Promise<Group[]>;
+  deleteGroup(tenantId: string, id: string): Promise<void>;
   putTask(t: Task): Promise<void>;
   getTask(tenantId: string, id: string): Promise<Task | null>;
   listTasks(tenantId: string): Promise<Task[]>;
@@ -337,6 +350,16 @@ export class MemoryRepository implements Repository {
   }
   async listAudit(tenantId: string, limit: number) {
     return (this.auditLog.get(tenantId) ?? []).slice(-limit).reverse().map((e) => structuredClone(e));
+  }
+  readonly groups = new Map<string, Group>();
+  async putGroup(g: Group) {
+    this.groups.set(g.id, structuredClone(g));
+  }
+  async listGroups(tenantId: string) {
+    return [...this.groups.values()].filter((g) => g.tenantId === tenantId).map((g) => structuredClone(g));
+  }
+  async deleteGroup(tenantId: string, id: string) {
+    if (this.groups.get(id)?.tenantId === tenantId) this.groups.delete(id);
   }
   async deleteTask(tenantId: string, id: string) {
     if (this.tasks.get(id)?.tenantId === tenantId) this.tasks.delete(id);

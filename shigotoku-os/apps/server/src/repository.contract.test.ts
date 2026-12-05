@@ -39,6 +39,19 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
     });
 
+    it('グループ: テナントごとに分かれ、保存・更新・削除できる', async () => {
+      const g = { id: `grp-${run}`, tenantId: T1, name: '営業部', memberIds: ['a'] };
+      await repo.putGroup(g);
+      expect((await repo.listGroups(T1)).find((x) => x.id === g.id)?.memberIds).toEqual(['a']);
+      expect(await repo.listGroups(T2)).toEqual([]);
+      await repo.putGroup({ ...g, memberIds: ['a', 'b'] });
+      expect((await repo.listGroups(T1)).find((x) => x.id === g.id)?.memberIds).toEqual(['a', 'b']);
+      await repo.deleteGroup(T2, g.id);
+      expect((await repo.listGroups(T1)).some((x) => x.id === g.id)).toBe(true);
+      await repo.deleteGroup(T1, g.id);
+      expect((await repo.listGroups(T1)).some((x) => x.id === g.id)).toBe(false);
+    });
+
     it('運営者用: テナントの一覧に登録済みのテナントが含まれる', async () => {
       expect((await repo.listTenants()).map((t) => t.id)).toContain(T1);
     });

@@ -184,11 +184,15 @@ function areaAdmin(m,a){
  const box=el('div',undefined,'fld');const allowed=new Set(a.allowedUserIds||[]);
  for(const p of S.people){if(p.id===S.me.id)continue;const l=el('label',undefined,'chip');const k=el('input');k.type='checkbox';k.checked=allowed.has(p.id);k.onchange=()=>{if(k.checked)allowed.add(p.id);else allowed.delete(p.id)};l.appendChild(k);l.appendChild(el('span',' '+p.email));box.appendChild(l)}
  c.appendChild(el('h3','閲覧を許可するメンバー'));c.appendChild(S.people.length>1?box:el('p','ほかのメンバーはいません。','mut'));
+ const allowedG=new Set(a.allowedGroupIds||[]);const gbox=el('div',undefined,'fld');
+ for(const g of (S.groups||[])){const l=el('label',undefined,'chip');const k=el('input');k.type='checkbox';k.checked=allowedG.has(g.id);k.onchange=()=>{if(k.checked)allowedG.add(g.id);else allowedG.delete(g.id)};l.appendChild(k);l.appendChild(el('span',' '+g.name+'('+g.memberIds.length+'人)'));gbox.appendChild(l)}
+ c.appendChild(el('h3','閲覧を許可するグループ(部署・チーム)'));c.appendChild(S.groups&&S.groups.length?gbox:el('p','グループはまだありません。「チーム」画面で作れます。','mut'));
  const out=el('div');
- c.appendChild(btn('保存する',async()=>{const x=await post('/api/areas/'+encodeURIComponent(a.id)+'/settings',{folderId:inp.value.trim()||null,restricted:cb.checked,allowedUserIds:[...allowed]});
+ c.appendChild(btn('保存する',async()=>{const x=await post('/api/areas/'+encodeURIComponent(a.id)+'/settings',{folderId:inp.value.trim()||null,restricted:cb.checked,allowedUserIds:[...allowed],allowedGroupIds:[...allowedG]});
   if(!x.ok){out.replaceChildren(el('p','保存できませんでした: '+({folder_not_found:'フォルダが保存先の中に見つかりません',folder_in_use:'そのフォルダは別の領域で使われています',drive_not_connected:'保存先が未設定です'}[x.body.error]||x.body.error||x.status),'bad'));return}
   await loadCore();render()}));c.appendChild(out);m.appendChild(c)}
 async function pageArea(m,id){
+ if(isAdmin()){const g=await api('/api/groups');S.groups=g.ok?g.body.groups:[]}
  const a=S.areas.find((x)=>x.id===id);if(!a){m.appendChild(el('p','見つかりません。'));return}
  const h=el('h1',a.name);m.appendChild(h);m.appendChild(el('p',a.tagline,'sub'));
  if(!a.canView){m.appendChild(card('閲覧が制限されています',el('p','この領域の資料は、許可されたメンバーだけが見られます。必要な場合は、オーナーまたは管理者に依頼してください。'),el('p','領域に関する予定やタスクも表示されません。','mut')));return}
@@ -350,6 +354,13 @@ async function pageTeam(m){
   const b=btn(x.status==='active'?'削除':'復帰',async()=>{if(x.status==='active'&&!confirm(x.email+' を削除しますか?AI の接続も解除されます。'))return;const y=await post('/api/members/'+encodeURIComponent(x.id),{status:x.status==='active'?'removed':'active'});if(!y.ok)alert('変更できません: '+(ERR[y.body.error]||y.body.error||y.status));render()},x.status==='active'?'act danger':'act');b.style.marginLeft='6px';cell.appendChild(b);
   return [x.email,sel,apps,el('span',x.status==='active'?'有効':'削除済み','badge '+(x.status==='active'?'ok':'gray')),cell]})));
  m.appendChild(c);m.appendChild(ed);
+ const gc=card('グループ(部署・チーム)');gc.appendChild(el('p','領域の閲覧を、人ごとではなくグループ単位で許可できます。1 人が複数のグループに入れます。','mut'));
+ const gr=await api('/api/groups');const glist=gr.ok?gr.body.groups:[];const gout=el('div');
+ gc.appendChild(table(['グループ','メンバー',''],glist.map((g)=>{const names=g.memberIds.map((id)=>(B.members.find((x)=>x.id===id)||{email:'?'}).email.split('@')[0]).join('・')||'なし';const cell=el('span');cell.appendChild(btn('編集',()=>gform(g),'act ghost'));cell.appendChild(btn('削除',async()=>{if(!confirm(g.name+' を削除しますか?領域の許可からも外れます。'))return;const y=await api('/api/groups/'+encodeURIComponent(g.id),{method:'DELETE'});if(!y.ok){alert('削除できませんでした');return}render()},'act ghost'));return [g.name,names,cell]})));
+ const gf=el('div');
+ function gform(g){gf.replaceChildren();const k=el('div',undefined,'card');k.appendChild(el('h3',g?g.name+' を編集':'新しいグループ'));const nm=el('input');nm.placeholder='グループ名(例: 営業部)';nm.value=g?g.name:'';nm.maxLength=40;k.appendChild(nm);const mem=new Set(g?g.memberIds:[]);const bx=el('div',undefined,'fld');for(const p of B.members.filter((x)=>x.status==='active')){const l=el('label',undefined,'chip');const c2=el('input');c2.type='checkbox';c2.checked=mem.has(p.id);c2.onchange=()=>{if(c2.checked)mem.add(p.id);else mem.delete(p.id)};l.appendChild(c2);l.appendChild(el('span',' '+p.email));bx.appendChild(l)}k.appendChild(bx);
+  k.appendChild(btn('保存する',async()=>{const y=await post(g?'/api/groups/'+encodeURIComponent(g.id):'/api/groups',{name:nm.value,memberIds:[...mem]});if(!y.ok){gout.replaceChildren(el('p','保存できませんでした: '+({name_in_use:'同じ名前のグループがあります',group_limit:'グループの数が上限です',INVALID:'名前とメンバーを確認してください'}[y.body.error]||y.body.error||y.status),'bad'));return}render()}));k.appendChild(btn('閉じる',()=>gf.replaceChildren(),'act ghost'));gf.appendChild(k)}
+ gc.appendChild(btn('グループを作る',()=>gform(null)));gc.appendChild(gout);gc.appendChild(gf);m.insertBefore(gc,c);
  m.appendChild(el('p','注意: ここで決める「開けるアプリ」は OS の画面での表示と開き先です。各アプリ内の権限(誰が何を操作できるか)は、アプリ側の設定が別にあります。','mut'))}
 /* ---------- 設定(保存先・使用量・監査) ---------- */
 async function pageSettings(m){

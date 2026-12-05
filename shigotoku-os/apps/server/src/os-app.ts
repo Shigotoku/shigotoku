@@ -375,7 +375,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
       const set = new Set(acl?.allowedUserIds ?? []);
       if (areaIds.includes(c.id)) set.add(userId);
       else set.delete(userId);
-      await deps.repo.putAreaAcl({ tenantId, areaId: c.id, folderId: acl?.folderId, restricted: true, allowedUserIds: [...set], updatedBy: actorId, updatedAt: new Date().toISOString() });
+      await deps.repo.putAreaAcl({ tenantId, areaId: c.id, folderId: acl?.folderId, restricted: true, allowedUserIds: [...set], allowedGroupIds: acl?.allowedGroupIds, updatedBy: actorId, updatedAt: new Date().toISOString() });
     }
   };
   const parseAppAccess = async (tenantId: string, v: unknown): Promise<string[] | null | undefined | 'bad'> => {
@@ -449,10 +449,11 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   const areaView = async (user: User, req?: express.Request) => {
     const mobileLimit = await mobileRestricted(user, req);
     const acls = new Map((await deps.repo.listAreaAcls(user.tenantId)).map((a) => [a.areaId, a]));
+    const myGroups = new Set((await deps.repo.listGroups(user.tenantId)).filter((g) => g.memberIds.includes(user.id)).map((g) => g.id));
     const info = AREA_CATALOG.map((c) => {
       const acl = acls.get(c.id);
       const restricted = acl ? acl.restricted : c.sensitive;
-      const canView = !restricted || (!mobileLimit && (isAdmin(user) || (acl?.allowedUserIds ?? []).includes(user.id)));
+      const canView = !restricted || (!mobileLimit && (isAdmin(user) || (acl?.allowedUserIds ?? []).includes(user.id) || (acl?.allowedGroupIds ?? []).some((g) => myGroups.has(g))));
       return { catalog: c, acl, restricted, canView };
     });
     const hiddenFolders = info.filter((i) => !i.canView && i.acl?.folderId).map((i) => i.acl!.folderId!);
@@ -479,6 +480,14 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const members = new Map((await deps.repo.listUsers(user.tenantId)).filter((u) => u.status === 'active').map((u) => [u.id, u]));
     const allowed: string[] = [...new Set<string>((b.allowedUserIds as unknown[]).map(String))];
     if (allowed.some((id) => !members.has(id))) return void res.status(400).json({ error: 'INVALID_MEMBER' });
+    const groupsNow = await deps.repo.listGroups(user.tenantId);
+    const prev = (await deps.repo.listAreaAcls(user.tenantId)).find((a) => a.areaId === area.id);
+    let allowedGroups: string[] = prev?.allowedGroupIds ?? [];
+    if (b.allowedGroupIds !== undefined) {
+      if (!Array.isArray(b.allowedGroupIds) || b.allowedGroupIds.length > 100) return void res.status(400).json({ error: 'INVALID' });
+      allowedGroups = [...new Set<string>((b.allowedGroupIds as unknown[]).map(String))];
+      if (allowedGroups.some((id) => !groupsNow.some((g) => g.id === id))) return void res.status(400).json({ error: 'INVALID_GROUP' });
+    }
     const others = (await deps.repo.listAreaAcls(user.tenantId)).filter((a) => a.areaId !== area.id);
     if (folderId && others.some((a) => a.folderId === folderId)) return void res.status(409).json({ error: 'folder_in_use' });
     if (folderId) {
@@ -491,11 +500,71 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
         return void res.status(400).json({ error: 'folder_not_found' });
       }
     }
-    await deps.repo.putAreaAcl({ tenantId: user.tenantId, areaId: area.id, folderId, restricted: b.restricted, allowedUserIds: allowed, updatedBy: user.id, updatedAt: new Date().toISOString() });
+    await deps.repo.putAreaAcl({ tenantId: user.tenantId, areaId: area.id, folderId, restricted: b.restricted, allowedUserIds: allowed, allowedGroupIds: allowedGroups, updatedBy: user.id, updatedAt: new Date().toISOString() });
     audit({ event: 'area_settings_updated', user_id: user.id, tenant_id: user.tenantId, area_id: area.id, restricted: b.restricted, allowed: allowed.length, has_folder: Boolean(folderId) });
     res.json({ status: 'ok' });
   });
 
+  // --- グループ(部署・チーム。階層なし。領域の閲覧許可をグループ単位で行う) ---
+  const groupView = (g: { id: string; name: string; memberIds: string[] }) => ({ id: g.id, name: g.name, memberIds: g.memberIds });
+  const parseGroupInput = async (tenantId: string, b: Record<string, unknown>, partial: boolean): Promise<{ name?: string; memberIds?: string[] } | 'bad'> => {
+    const out: { name?: string; memberIds?: string[] } = {};
+    if (b.name !== undefined || !partial) {
+      const name = typeof b.name === 'string' ? b.name.trim() : '';
+      if (!name || name.length > 40) return 'bad';
+      out.name = name;
+    }
+    if (b.memberIds !== undefined || !partial) {
+      if (!Array.isArray(b.memberIds) || b.memberIds.length > 1000) return 'bad';
+      const ids = [...new Set<string>((b.memberIds as unknown[]).map(String))];
+      const active = new Set((await deps.repo.listUsers(tenantId)).filter((u) => u.status === 'active').map((u) => u.id));
+      if (ids.some((id) => !active.has(id))) return 'bad';
+      out.memberIds = ids;
+    }
+    return out;
+  };
+  app.get('/api/groups', async (req, res) => {
+    const user = await adminOf(req, res, true);
+    if (!user) return;
+    res.json({ groups: (await deps.repo.listGroups(user.tenantId)).sort((a, b) => a.name.localeCompare(b.name, 'ja')).map(groupView) });
+  });
+  app.post('/api/groups', express.json(), async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const existing = await deps.repo.listGroups(user.tenantId);
+    if (existing.length >= 200) return void res.status(409).json({ error: 'group_limit' });
+    const p = await parseGroupInput(user.tenantId, req.body ?? {}, false);
+    if (p === 'bad') return void res.status(400).json({ error: 'INVALID' });
+    if (existing.some((g) => g.name === p.name)) return void res.status(409).json({ error: 'name_in_use' });
+    const g = { id: newId('grp'), tenantId: user.tenantId, name: p.name!, memberIds: p.memberIds! };
+    await deps.repo.putGroup(g);
+    audit({ event: 'group_created', user_id: user.id, tenant_id: user.tenantId, group_id: g.id, members: g.memberIds.length });
+    res.json({ group: groupView(g) });
+  });
+  app.post('/api/groups/:id', express.json(), async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const cur = (await deps.repo.listGroups(user.tenantId)).find((g) => g.id === req.params.id);
+    if (!cur) return void res.status(404).json({ error: 'not_found' });
+    const p = await parseGroupInput(user.tenantId, req.body ?? {}, true);
+    if (p === 'bad') return void res.status(400).json({ error: 'INVALID' });
+    const next = { ...cur, ...(p.name !== undefined ? { name: p.name } : {}), ...(p.memberIds !== undefined ? { memberIds: p.memberIds } : {}) };
+    await deps.repo.putGroup(next);
+    audit({ event: 'group_updated', user_id: user.id, tenant_id: user.tenantId, group_id: cur.id, members: next.memberIds.length });
+    res.json({ group: groupView(next) });
+  });
+  app.delete('/api/groups/:id', async (req, res) => {
+    const user = await adminOf(req, res);
+    if (!user) return;
+    const cur = (await deps.repo.listGroups(user.tenantId)).find((g) => g.id === req.params.id);
+    if (!cur) return void res.status(404).json({ error: 'not_found' });
+    for (const a of await deps.repo.listAreaAcls(user.tenantId)) {
+      if (a.allowedGroupIds?.includes(cur.id)) await deps.repo.putAreaAcl({ ...a, allowedGroupIds: a.allowedGroupIds.filter((x) => x !== cur.id), updatedBy: user.id, updatedAt: new Date().toISOString() });
+    }
+    await deps.repo.deleteGroup(user.tenantId, cur.id);
+    audit({ event: 'group_deleted', user_id: user.id, tenant_id: user.tenantId, group_id: cur.id });
+    res.json({ status: 'ok' });
+  });
   // --- タスク・予定(OS 内の機能。AI にも将来つなぐ) ---
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -690,7 +759,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
         restricted: i.restricted,
         canView: i.canView,
         folderConfigured: Boolean(i.acl?.folderId),
-        ...(admin ? { folderId: i.acl?.folderId ?? null, allowedUserIds: i.acl?.allowedUserIds ?? [] } : {}),
+        ...(admin ? { folderId: i.acl?.folderId ?? null, allowedUserIds: i.acl?.allowedUserIds ?? [], allowedGroupIds: i.acl?.allowedGroupIds ?? [] } : {}),
       })),
     });
   });
