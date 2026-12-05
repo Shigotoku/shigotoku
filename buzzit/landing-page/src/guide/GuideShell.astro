@@ -1,0 +1,70 @@
+---
+// ガイド共通の枠(ヘッダー・フッター・本文スタイル)
+import Layout from '../layouts/Layout.astro';
+import { appPath } from '../lib/urls';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const loginUrl = appPath('/login');
+const base = import.meta.env.BASE_URL;
+const homeUrl = base;
+const guideUrl = `${base}guide/`;
+const iconSrc = `${base}favicon.svg`;
+---
+
+<Layout title={title} description={description} preloadHero={false}>
+  <header class="sticky top-0 z-40 border-b border-neutral-200/80 bg-[#f5f4f0]/95 backdrop-blur-md">
+    <div class="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+      <a href={guideUrl} class="flex min-h-[44px] items-center gap-2.5">
+        <img src={iconSrc} alt="" width="28" height="28" class="h-7 w-7 object-contain" />
+        <span class="font-display text-base font-bold tracking-tight text-neutral-900">BuzzIt</span>
+        <span class="hidden text-sm text-neutral-500 sm:inline">使い方ガイド</span>
+      </a>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <a href={homeUrl} class="text-sm text-neutral-600 hover:text-neutral-900">サービスサイト</a>
+        <a
+          href={loginUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="rounded-sm bg-neutral-900 px-3 py-2 text-sm font-semibold text-white hover:bg-neutral-700 sm:px-4"
+        >
+          アプリを開く
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <slot />
+
+  <footer class="mt-8 border-t border-neutral-200 py-8 text-center text-xs text-neutral-500">
+    <p>
+      <a href={homeUrl} class="underline-offset-2 hover:underline">BuzzIt トップ</a>
+      ｜ <a href={guideUrl} class="underline-offset-2 hover:underline">使い方ガイド トップ</a>
+      ｜ © 2026 株式会社シゴトク
+    </p>
+  </footer>
+</Layout>
+
+<style is:global>
+  .guide-prose h3 { font-size: 1.05rem; font-weight: 700; margin-top: 1.75rem; margin-bottom: 0.5rem; color: #171717; }
+  .guide-prose p, .guide-prose li { font-size: 0.95rem; line-height: 1.8; color: #404040; }
+  .guide-prose p + p { margin-top: 0.75rem; }
+  .guide-prose ul, .guide-prose ol { margin: 0.75rem 0 0; padding-left: 1.25rem; }
+  .guide-prose ul { list-style: disc; }
+  .guide-prose ol { list-style: decimal; }
+  .guide-prose li + li { margin-top: 0.35rem; }
+  .guide-prose a { color: #171717; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .guide-tip { margin-top: 1rem; border-left: 3px solid #6b4a3a; background: #fff; padding: 0.875rem 1rem; font-size: 0.875rem !important; }
+  .guide-scroll { overflow-x: auto; margin-top: 0.75rem; }
+  .guide-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; background: #fff; }
+  .guide-table th, .guide-table td { border: 1px solid #e5e5e5; padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }
+  .guide-table th { background: #fafafa; font-weight: 700; color: #525252; }
+  .guide-cards { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); margin-top: 0.75rem; }
+  .guide-prose a.guide-card, .guide-card { display: block; border: 1px solid #e5e5e5; background: #fff; padding: 1rem; text-decoration: none; font-weight: 400; }
+  .guide-card:hover { border-color: #171717; }
+  .guide-card strong { display: block; color: #171717; }
+  .guide-card span { display: block; margin-top: 0.25rem; font-size: 0.85rem; color: #525252; line-height: 1.6; }
+</style>
