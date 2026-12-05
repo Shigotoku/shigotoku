@@ -240,9 +240,12 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     res.setHeader('Cache-Control', 'no-store');
     const ga = deps.analytics && /^G-[A-Z0-9]{6,12}$/.test(deps.analytics.measurementId) ? deps.analytics.measurementId : undefined;
     // 計測を有効にするときだけ、Google の配信元と送信先を CSP で許可する(それ以外は従来どおり自分自身のみ)
-    const csp = ga
-      ? "default-src 'self'; script-src 'unsafe-inline' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
-      : "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+    // Google Picker(Drive のファイル選択)を使うときだけ、Google の配信元とフレームを許可する
+    const picker = Boolean(deps.driveOAuth?.cfg.pickerApiKey);
+    const src = ["'unsafe-inline'", ...(ga ? ['https://www.googletagmanager.com'] : []), ...(picker ? ['https://apis.google.com', 'https://www.gstatic.com'] : [])];
+    const conn = ["'self'", ...(ga ? ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com'] : []), ...(picker ? ['https://www.googleapis.com'] : [])];
+    const img = ["'self'", ...(ga ? ['https://*.google-analytics.com', 'https://*.googletagmanager.com'] : []), ...(picker ? ['https://*.gstatic.com', 'https://*.googleusercontent.com'] : [])];
+    const csp = `default-src 'self'; script-src ${src.join(' ')}; connect-src ${conn.join(' ')}; img-src ${img.join(' ')}; style-src 'unsafe-inline'; ${picker ? "frame-src https://docs.google.com https://drive.google.com; " : ''}frame-ancestors 'none'; base-uri 'none'`;
     res.setHeader('Content-Security-Policy', csp);
     res.type('html').send(appHtml({ gaId: ga }));
   });

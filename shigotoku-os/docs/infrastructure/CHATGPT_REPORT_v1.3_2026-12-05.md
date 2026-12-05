@@ -4,7 +4,7 @@
 前版: `CHATGPT_STATUS_REPORT_2026-12-05.md`(v2)。
 
 ## 0. 結論
-- 優先順位 1(Drive ユーザー OAuth)の**サーバー側を実装**(認可・トークンの暗号化・更新・失効検知・解除・Picker 用トークン・ファイル登録・監査)。モックで検証済み。**画面と、登録ファイルの MCP 検索・読取への組み込みは未実装**。
+- 優先順位 1(Drive ユーザー OAuth)を実装(認可・トークンの暗号化・更新・失効検知・解除・Picker 用トークン・ファイル登録・監査・**設定ページの画面**・**登録ファイルの MCP / 画面での読取と名前検索(読み取り専用)**)。モックで検証済み。**実 Google での接続・Picker 表示は未確認**。
 - 優先順位 2・3 の準備として、**MCP を別ホスト(`https://mcp.shigotoku.com/mcp`)で公開できるように設定を追加**(`SHIGOTOKU_MCP_URL`)。これまでは `<OS の URL>/mcp` 固定で、ご共有の MCP 本番 URL と合っていなかった。
 - 優先順位 4・5(Core 独立・Control)は**設計書(ADR)を作成**。実装は未着手。
 - テスト: **229 件すべて成功**(Firestore エミュレータ込み)。型チェックも成功。
@@ -78,7 +78,7 @@
 ## 5. 優先順位ごとの状況
 | 優先 | 項目 | 状況 |
 |---|---|---|
-| 1 | Drive ユーザー OAuth | サーバー側実装済み(モック検証)。画面・登録ファイルの MCP 組み込み・実 Google 確認は未 |
+| 1 | Drive ユーザー OAuth | サーバー側・画面・登録ファイルの読取/名前検索まで実装(モック検証)。実 Google 確認は未 |
 | 2 | Google・Microsoft ログイン実接続の準備 | コードは実装済み(模擬 IdP で検証)。実接続に必要な設定は下の「GCP 側の作業」参照。Microsoft は Entra アプリ登録・リダイレクト URI(`https://os.shigotoku.com/login/microsoft/callback`)が必要 |
 | 3 | ChatGPT・Cursor の MCP 実接続の準備 | MCP の別ホスト公開設定(`SHIGOTOKU_MCP_URL`)を追加。実接続は公開 HTTPS・ドメインのマッピング後 |
 | 4 | Core 独立サービス設計 | ADR-OS-0025 作成 |
@@ -100,8 +100,8 @@
 - 結果: 全 229 件成功(Firestore エミュレータ込み)。うち今回追加: Drive OAuth 14 件(認可 URL・PKCE・state の検証・広いスコープの拒否・暗号化保存・トークンがログに出ないこと・解除・失効検知・別テナント・CSRF)、設定の検証、リポジトリの契約テスト(Memory / Firestore)。
 - 未検証:
   - 実 Google での Drive 認可・Picker・失効・再接続。
-  - Drive の画面は未実装。Picker のブラウザ動作は未確認。
-  - 登録ファイルは、MCP の検索・読取の対象にまだなっていない。
+  - Drive の画面は実装済みだが、接続後の画面操作と Picker のブラウザ動作は未確認(Picker 用の CSP: apis.google.com / gstatic / docs.google.com のフレームを許可。実際の表示は未検証)。
+  - 登録ファイルの検索は名前一致のみ(本文検索は未対応)。
   - 実 Google / Microsoft ログイン、実 ChatGPT / Cursor の MCP 接続(別ホスト構成での認可サーバーの発見を含む)、実 KMS、実 Cloud Run。
   - Core のサービス化・キャッシュ・移行、Control の画面・課金・GA4 利用状況は、設計のみ。
   - `drive.file` のスコープ分類と OAuth 同意画面の確認要否。

@@ -48,7 +48,11 @@ const app = createOsApp({
   driveOAuth,
   resolveStorage: async (b) =>
     b.source === 'user_oauth' && driveOAuth
-      ? new ScopedStorage(new GoogleDriveClient({ auth: userDriveAuth(driveOAuth, b.tenantId, b.userId, (e) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...e }))) }), { rootId: b.rootFolderId })
+      ? new ScopedStorage(new GoogleDriveClient({ auth: userDriveAuth(driveOAuth, b.tenantId, b.userId, (e) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...e }))) }), {
+          rootId: b.rootFolderId,
+          // Picker で登録したファイル(読み取り専用)。接続が無い・失効のときは空
+          extraFileIds: ((await repo.getDriveConnection(b.tenantId, b.userId))?.files ?? []).map((f) => f.id),
+        })
       : new ScopedStorage(drive, { rootId: b.rootFolderId }),
   storageProvider: 'google-drive',
   serviceAccountEmail: cfg.serviceAccountEmail,

@@ -26,6 +26,11 @@ export interface ScopedOptions {
   /** 検索で走査するフォルダ数の上限 */
   maxFolders?: number;
   now?: () => number;
+  /**
+   * ルートの外にある、個別に許可されたファイル(Drive のユーザー OAuth で、利用者が Picker で選んで登録したもの)。
+   * 読取・検索の対象になるが、**読み取り専用**(更新は拒否)。フォルダは許可しない。
+   */
+  extraFileIds?: readonly string[];
 }
 
 /**
@@ -43,6 +48,8 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
   private readonly now: () => number;
   private folderCache: { ids: string[]; at: number } | null = null;
   private hidden: ReadonlySet<string> = new Set();
+  protected readonly extraIds: ReadonlySet<string>;
+  private static readonly MAX_EXTRA_SEARCH = 100;
 
   constructor(client: DriveClient, opts: ScopedOptions) {
     if (!opts.rootId) throw new Error('rootId is required');
@@ -52,6 +59,7 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
     this.maxDepth = opts.maxDepth ?? 20;
     this.maxFolders = opts.maxFolders ?? 500;
     this.now = opts.now ?? Date.now;
+    this.extraIds = new Set(opts.extraFileIds ?? []);
   }
 
   /**
@@ -74,6 +82,16 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
       for (const f of files) {
         if (f.trashed || f.mimeType === FOLDER || f.mimeType === SHORTCUT) continue;
         found.set(f.id, f);
+      }
+    }
+    // 個別に許可されたファイル(名前に検索語を含むもの)。件数に上限を設け、フォルダ・ごみ箱・ショートカットは除く
+    const q = query.trim().toLowerCase();
+    if (q) {
+      for (const id of [...this.extraIds].slice(0, ScopedReadOnlyStorage.MAX_EXTRA_SEARCH)) {
+        if (found.has(id) || this.hidden.has(id)) continue;
+        const f = await this.client.getFile(id);
+        if (!f || f.trashed || f.mimeType === FOLDER || f.mimeType === SHORTCUT) continue;
+        if (f.name.toLowerCase().includes(q)) found.set(f.id, f);
       }
     }
     return [...found.values()]
@@ -124,6 +142,7 @@ export class ScopedReadOnlyStorage implements ReadOnlyStorage {
   /** file がルート配下にあるか(祖先をたどって確認)。毎回検証し、結果を長期キャッシュしない */
   protected async isInScope(file: RawFile): Promise<boolean> {
     if (file.id === this.rootId || this.hidden.has(file.id)) return false; // ルート自身・非表示は対象外
+    if (this.extraIds.has(file.id)) return file.mimeType !== FOLDER; // 個別に許可されたファイル(フォルダは対象外)
     let inRoot = false;
     const visited = new Set<string>([file.id]);
     let frontier: string[] = file.parents ?? [];
@@ -226,6 +245,7 @@ export class ScopedStorage extends ScopedReadOnlyStorage implements WritableStor
     return withFileLock(id, async () => {
       const file = await this.client.getFile(id);
       if (!file || file.trashed || !(await this.isInScope(file))) throw notFound();
+      if (this.extraIds.has(id)) throw new StorageError('UNSUPPORTED', '利用者が登録した既存ファイルは読み取り専用です(上書きしません)');
       if (!ALLOWED_WRITE_MIME.has(file.mimeType)) throw new StorageError('UNSUPPORTED', 'この形式のファイルは更新できません');
       if (!file.version || file.version !== expectedVersion) {
         throw new StorageError('CONFLICT', 'ファイルが他で更新されています(バージョンが一致しません)');

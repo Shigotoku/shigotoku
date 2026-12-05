@@ -86,6 +86,6 @@ OS 側は実装・試験済み(アプリ宛てトークン + `/oauth/introspect`
 - **グループ(部署・チーム)単位の権限(2026-12-05)**: 階層なし・1 人が複数に所属。領域の閲覧許可を、人ごとに加えてグループ単位でも設定できる(画面・検索・AI で共通)。管理はオーナー・管理者のみ(チーム 画面、`/api/groups`)。グループを消すと領域の許可からも外れる。Firestore は `tenants/{tid}/groups`。アプリの開閉(開けるアプリ)はグループ単位にはまだ対応していない。
 
 - **Core / Control(2026-12-05)**: 共通基盤を packages/core に切り出し済み(段階1。契約・席数・権限の判定関数を含む)。別サービス化は未着手。Control の要件・料金の決定は CONTROL_REQUIREMENTS.md、設計は dr/ADR-OS-0023.md。
-- **Drive ユーザー OAuth(2026-12-05・v1.3 優先1)**: `drive.file` のみ。ログイン用とは別クライアント・別リダイレクト URI(`https://os.shigotoku.com/drive/oauth/callback`)。リフレッシュトークンは KMS で暗号化、失効検知、Drive 接続だけの解除、Picker 用の短命トークン、ファイル単位の登録、監査。サーバー側とモック検証まで(**画面・登録ファイルの MCP 組み込み・実 Google 確認は未**)。ADR-OS-0024。
+- **Drive ユーザー OAuth(2026-12-05・v1.3 優先1)**: `drive.file` のみ。ログイン用とは別クライアント・別リダイレクト URI(`https://os.shigotoku.com/drive/oauth/callback`)。リフレッシュトークンは KMS で暗号化、失効検知、Drive 接続だけの解除、Picker 用の短命トークン、ファイル単位の登録、監査。サーバー側・画面(設定ページ)・登録ファイルの読取/検索(読み取り専用)まで実装し、モックで検証。**実 Google での接続・Picker の確認は未**。ADR-OS-0024。
 - **MCP の別ホスト公開(2026-12-05)**: `SHIGOTOKU_MCP_URL`(例 `https://mcp.shigotoku.com/mcp`)を追加。未設定は `<BASE_URL>/mcp`。実クライアントでの認可サーバー発見は未検証。
 - **Core 独立・Control 分離の設計(2026-12-05)**: ADR-OS-0025(キャッシュ 5 分 / Core 停止時の猶予 15 分・読み取りのみ、失効は version + Pub/Sub、移行手順)、ADR-OS-0026(IAP による運営者認証、PAY.JP はモックまで)。実装は未着手。ChatGPT への報告は `infrastructure/CHATGPT_REPORT_v1.3_2026-12-05.md`。

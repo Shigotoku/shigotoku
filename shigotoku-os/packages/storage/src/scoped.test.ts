@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryDriveClient, ScopedReadOnlyStorage, StorageError, type MemoryNode } from './index.ts';
+import { MemoryDriveClient, ScopedReadOnlyStorage, ScopedStorage, StorageError, type MemoryNode } from './index.ts';
 
 const FOLDER = 'application/vnd.google-apps.folder';
 const DOC = 'application/vnd.google-apps.document';
@@ -112,5 +112,41 @@ describe('search: 範囲の検証', () => {
   it('範囲外にしか無い語句では 0 件', async () => {
     const { storage } = make();
     expect(await storage.search('秘密', 10)).toEqual([]);
+  });
+});
+
+describe('個別に許可されたファイル(Drive ユーザー OAuth の登録ファイル)', () => {
+  const nodes = (): MemoryNode[] => [
+    ...tree(),
+    { id: 'reg1', name: '登録した議事録', mimeType: 'text/markdown', parents: ['SOMEWHERE'], content: '議事録 本文', version: '1' },
+    { id: 'regF', name: '登録したフォルダ', mimeType: FOLDER, parents: ['SOMEWHERE'] },
+    { id: 'unreg', name: '登録していない議事録', mimeType: 'text/markdown', parents: ['SOMEWHERE'], content: '秘密' },
+  ];
+  const mk = (extra: string[]) => new ScopedStorage(new MemoryDriveClient(nodes()), { rootId: 'ROOT', extraFileIds: extra });
+
+  it('登録したファイルは読め、検索(名前)にも出る。登録していないものは範囲外のまま', async () => {
+    const s = mk(['reg1']);
+    expect((await s.read('reg1', 0, 1000)).text).toContain('議事録');
+    expect((await s.search('議事録', 10)).map((m) => m.id)).toEqual(['reg1']);
+    await expect(s.read('unreg', 0, 1000)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await mk([]).search('議事録', 10)).length).toBe(0);
+  });
+
+  it('登録したフォルダは対象外(配下は見えない)', async () => {
+    const s = mk(['regF']);
+    await expect(s.read('regF', 0, 100)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await s.search('登録', 10)).length).toBe(0);
+  });
+
+  it('登録ファイルは読み取り専用(更新は拒否)。ルート配下の更新は従来どおり', async () => {
+    const s = mk(['reg1']);
+    await expect(s.update('reg1', 'x', '1')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    await expect(s.stat('reg1')).resolves.toMatchObject({ id: 'reg1' });
+  });
+
+  it('領域の非表示(withHidden)を引き継ぎ、登録ファイル自体を隠すことも可能', async () => {
+    const s = mk(['reg1']).withHidden(['reg1']);
+    await expect(s.read('reg1', 0, 100)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await s.search('議事録', 10)).length).toBe(0);
   });
 });

@@ -134,7 +134,7 @@ const NAV=[
  ['@準備中'],['soon/projects','プロジェクト','P','soon'],['soon/knowledge','ナレッジ','K','soon'],['soon/automation','自動化','自','soon'],
  ['@設定'],['connect','AI 接続','AI'],['settings','設定・使用量','設']
 ];
-function route(){const h=(location.hash||'#/home').replace(/^#\\/?/,'');return h||'home'}
+function route(){const h=(location.hash||'#/home').replace(/^#\\/?/,'').split('?')[0];return h||'home'}
 function renderSide(){const cur=route();const s=$('side');s.replaceChildren();
  const ws=el('div',undefined,'ws');ws.appendChild(el('small','ワークスペース'));ws.appendChild(el('b',S.me?S.me.tenantName:''));s.appendChild(ws);
  for(const n of NAV){if(n[0][0]==='@'){s.appendChild(el('h4',n[0].slice(1)));continue}
@@ -363,6 +363,38 @@ async function pageTeam(m){
  gc.appendChild(btn('グループを作る',()=>gform(null)));gc.appendChild(gout);gc.appendChild(gf);m.insertBefore(gc,c);
  m.appendChild(el('p','注意: ここで決める「開けるアプリ」は OS の画面での表示と開き先です。各アプリ内の権限(誰が何を操作できるか)は、アプリ側の設定が別にあります。','mut'))}
 /* ---------- 設定(保存先・使用量・監査) ---------- */
+/* ---------- 自分の Drive(drive.file) ---------- */
+const DRIVE_ERR={denied:'許可されませんでした。もう一度お試しください。',bad_state:'確認に失敗しました。もう一度つなぎ直してください。',token_exchange_failed:'Google との接続に失敗しました。',scope_mismatch:'想定外の権限が付与されたため、接続を中止しました。',no_refresh_token:'接続を維持するための情報が得られませんでした。もう一度つなぎ直してください。',folder_create_failed:'置き場フォルダを作れませんでした。'};
+function loadPickerLib(){return new Promise((ok,ng)=>{if(window.gapi&&window.google&&window.google.picker){ok();return}const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=()=>window.gapi.load('picker',{callback:ok,onerror:ng});s.onerror=ng;document.head.appendChild(s)})}
+async function openPicker(msg){
+ const t=await post('/api/drive/picker-token');if(!t.ok){msg.textContent='Picker を開けませんでした。再接続が必要かもしれません。';return}
+ try{await loadPickerLib()}catch(e){msg.textContent='Google の選択画面を読み込めませんでした。';return}
+ const g=window.google.picker;const v=new g.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false);
+ const p=new g.PickerBuilder().addView(v).setOAuthToken(t.body.accessToken).setDeveloperKey(t.body.apiKey).setAppId(t.body.appId).setOrigin(location.protocol+'//'+location.host).enableFeature(g.Feature.MULTISELECT_ENABLED).setCallback(async(d)=>{
+  if(d.action!==g.Action.PICKED)return;
+  const x=await post('/api/drive/files',{fileIds:d.docs.map((f)=>f.id)});
+  if(!x.ok){msg.textContent='登録できませんでした。';return}
+  if(x.body.rejected&&x.body.rejected.length)alert('登録できなかったファイルが '+x.body.rejected.length+' 件あります(フォルダ、または開けないファイルです)。');
+  render()}).build();p.setVisible(true)}
+async function driveCard(m){
+ const c=card('自分の Drive をつなぐ(任意)');m.appendChild(c);
+ const r=await api('/api/drive/connection');
+ if(r.status===404){c.appendChild(el('p','この環境では、個人の Drive 接続は有効になっていません。','mut'));return}
+ const d=r.body;const q=new URLSearchParams((location.hash.split('?')[1])||'');const msg=el('p','','bad');
+ if(q.get('connected'))c.appendChild(el('p','Drive をつなぎました。','ok'));
+ if(q.get('error'))msg.textContent=DRIVE_ERR[q.get('error')]||'接続できませんでした。';
+ c.appendChild(el('p','Google アカウントの Drive のうち、このサービスが作ったファイルと、あなたが選んだファイルだけを使います。フォルダ全体や、ほかのファイルには触れません。','mut'));
+ if(!d.connected){c.appendChild(btn('Google Drive をつなぐ',()=>{location.href='/drive/oauth/start'}));c.appendChild(msg);return}
+ if(d.status==='needs_reauth'){c.appendChild(el('p','接続の期限が切れました。もう一度つなぎ直してください。','bad'));c.appendChild(btn('つなぎ直す',()=>{location.href='/drive/oauth/start'}))}
+ else{
+  c.appendChild(el('p','接続中。保存先: '+(d.activeSource==='user_oauth'?'この Drive(「Shigotoku OS」フォルダ)':'共有フォルダ方式(上の設定)')));
+  if(d.activeSource!=='user_oauth')c.appendChild(btn('この Drive を保存先にする',async()=>{if(!confirm('AI が資料を保存・検索する先を、この Drive に切り替えます。よろしいですか?'))return;const x=await post('/api/drive/activate');if(x.ok){await loadCore();render()}else msg.textContent='切り替えられませんでした。'},'act ghost'));
+  c.appendChild(el('h3','選んで登録したファイル(読み取り専用)'));
+  if(!d.files.length)c.appendChild(el('p','まだありません。','mut'));
+  for(const f of d.files){const row=el('div',undefined,'row');row.appendChild(el('span',f.name||f.id));row.appendChild(btn('登録を外す',async()=>{await api('/api/drive/files/'+encodeURIComponent(f.id),{method:'DELETE'});render()},'act ghost'));c.appendChild(row)}
+  if(d.pickerAvailable)c.appendChild(btn('ファイルを選んで登録',()=>openPicker(msg)));else c.appendChild(el('p','ファイルの選択画面は、この環境ではまだ使えません。','mut'))}
+ c.appendChild(btn('Drive の接続を解除',async()=>{if(!confirm('Drive の接続を解除します(ログインはそのままです)。よろしいですか?'))return;const x=await api('/api/drive/connection',{method:'DELETE'});if(x.ok){await loadCore();render()}else msg.textContent='解除できませんでした。'},'act ghost'));
+ c.appendChild(msg)}
 async function pageSettings(m){
  m.appendChild(el('h1','設定・使用量'));m.appendChild(el('p','保存先、AI の使用量、操作の記録を確認します。','sub'));
  if(GA_ON){const pc=card('利用状況の計測');pc.appendChild(el('p','現在: '+(gaChoice()==='granted'?'許可している':'許可していない')+'。画面の種類だけを計測し、個人情報・資料の内容は送りません。','mut'));pc.appendChild(btn(gaChoice()==='granted'?'計測を止める':'計測を許可する',()=>{gaSet(gaChoice()==='granted'?'denied':'granted');if(gaChoice()==='denied')location.reload();else render()},'act ghost'));m.appendChild(pc)}
@@ -381,6 +413,7 @@ async function pageSettings(m){
    if(!x.ok){out.replaceChildren(el('p','失敗しました: '+(x.body.error||x.status),'bad'));return}
    out.replaceChildren(el('p','フォルダに、次の名前の空ファイルを作成してください: '+x.body.markerFileName),btn('確認する',async()=>{const y=await api('/api/workspace/folder/verify',{method:'POST'});if(!y.ok){out.replaceChildren(el('p','確認できませんでした: '+(y.body.error||y.status),'bad'));return}await loadCore();render()}))}));
   f.appendChild(row);f.appendChild(out)}else f.appendChild(el('p','保存先の設定はオーナー・管理者が行います。','mut'));
+ await driveCard(m);
  const u=await api('/api/usage');const uc=card('使用量');m.appendChild(uc);
  if(!u.ok){uc.appendChild(el('p','オーナー・管理者のみ表示できます。','mut'));return}
  uc.appendChild(el('p','AI からの操作回数(月ごと)。上限: '+(u.body.monthlyLimit??'-'),'mut'));uc.appendChild(table(['月','回数'],(u.body.months||[]).map((x)=>[x.period,x.count])));
@@ -396,7 +429,7 @@ ${gaId ? GA_JS : GA_STUB}
 async function render(){const r=route();renderSide();const m=$('main');m.replaceChildren();
  try{
   if(r==='home')pageHome(m);else if(r.startsWith('area/'))await pageArea(m,r.slice(5));else if(r==='tasks')await pageTasks(m);else if(r==='calendar')await pageCalendar(m);else if(r==='files')pageFiles(m);else if(r==='artifacts')pageArtifacts(m);else if(r==='apps')pageApps(m);
-  else if(r==='connect')pageConnect(m);else if(r==='team')await pageTeam(m);else if(r==='settings')await pageSettings(m);else if(r.startsWith('soon/'))pageSoon(m,r.slice(5));else pageHome(m)
+  else if(r==='connect')pageConnect(m);else if(r==='team')await pageTeam(m);else if(r==='settings'||r==='drive')await pageSettings(m);else if(r.startsWith('soon/'))pageSoon(m,r.slice(5));else pageHome(m)
  }catch(e){if(String(e.message)!=='unauthorized')m.appendChild(el('p','表示できませんでした。再読み込みしてください。','bad'))}
  window.scrollTo(0,0);fitCols();gaView()}
 function fitCols(){const m=$('main');m.style.columnCount='';m.style.columns='';const rem=parseFloat(getComputedStyle(document.documentElement).fontSize)||16;const max=Math.max(1,Math.floor(m.clientWidth/(20*rem)));const n=[...m.children].filter((c)=>c.classList.contains('card')&&getComputedStyle(c).columnSpan!=='all').length;m.style.columnCount=String(Math.max(1,Math.min(n||1,max,4)))}
