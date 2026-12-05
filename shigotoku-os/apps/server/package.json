@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@google-cloud/firestore": "^9.4.1",
+    "@google-cloud/kms": "^6.4.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@shigotoku-os/bridge": "*",
     "@shigotoku-os/storage": "*",

@@ -56,6 +56,7 @@
 | `SHIGOTOKU_BASE_URL` | ○ | `https://os.shigotoku.com` のように、パスなしの https URL |
 | `SHIGOTOKU_GOOGLE_CLIENT_ID` / `_SECRET` | どちらか | OS ログイン用 Google(両方そろえて設定) |
 | `SHIGOTOKU_MICROSOFT_CLIENT_ID` / `_SECRET` | どちらか | OS ログイン用 Microsoft(両方そろえて設定)。Google か Microsoft の少なくとも一方が必要 |
+| `SHIGOTOKU_KMS_KEY_NAME` | ○(本番) | 秘密の保存時暗号化に使う Cloud KMS の鍵名(`projects/…/locations/asia-northeast1/keyRings/…/cryptoKeys/…`)。Cloud Run のサービスアカウントに `roles/cloudkms.cryptoKeyEncrypterDecrypter` をその鍵だけに付与 |
 | `SHIGOTOKU_IMPERSONATE_SERVICE_ACCOUNT` | 推奨 | Drive 用サービスアカウント(ADC から成り代わり。鍵なし) |
 | `SHIGOTOKU_SERVICE_ACCOUNT_EMAIL` | 推奨 | 顧客がフォルダを共有する先(画面の案内用) |
 | `SHIGOTOKU_DRIVE_SCOPES` | 任意 | 既定は `drive`(読み書き)。Drive 系のスコープ以外は拒否 |

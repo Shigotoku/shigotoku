@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, prodConfigFromEnv } from './prod-config.ts';
 
-const base = { SHIGOTOKU_ENV: 'production', SHIGOTOKU_BASE_URL: 'https://os.example.com', SHIGOTOKU_GOOGLE_CLIENT_ID: 'gid', SHIGOTOKU_GOOGLE_CLIENT_SECRET: 'gsec' };
+const base = { SHIGOTOKU_ENV: 'production', SHIGOTOKU_BASE_URL: 'https://os.example.com', SHIGOTOKU_GOOGLE_CLIENT_ID: 'gid', SHIGOTOKU_GOOGLE_CLIENT_SECRET: 'gsec', SHIGOTOKU_KMS_KEY_NAME: 'projects/p/locations/asia-northeast1/keyRings/r/cryptoKeys/k' };
 const sha = createHash('sha256').update('x').digest('hex');
 
 describe('本番設定(環境変数)', () => {
@@ -19,9 +19,11 @@ describe('本番設定(環境変数)', () => {
     const bad = (env: Record<string, string>) => expect(() => prodConfigFromEnv(env)).toThrow(ConfigError);
     bad({});
     bad({ ...base, SHIGOTOKU_BASE_URL: 'http://os.example.com' });
+    bad({ ...base, SHIGOTOKU_KMS_KEY_NAME: '' }); // 本番は秘密の暗号化が必須
+    bad({ ...base, SHIGOTOKU_KMS_KEY_NAME: 'not-a-key-name' });
     bad({ ...base, SHIGOTOKU_BASE_URL: 'https://os.example.com/path' });
     bad({ ...base, SHIGOTOKU_GOOGLE_CLIENT_SECRET: '' });
-    bad({ SHIGOTOKU_ENV: 'production', SHIGOTOKU_BASE_URL: 'https://os.example.com' });
+    bad({ SHIGOTOKU_ENV: 'production', SHIGOTOKU_BASE_URL: 'https://os.example.com', SHIGOTOKU_KMS_KEY_NAME: 'projects/p/locations/l/keyRings/r/cryptoKeys/k' });
     bad({ ...base, SHIGOTOKU_DRIVE_SCOPES: 'https://www.googleapis.com/auth/cloud-platform' });
   });
   it('SSO アプリは SHA-256 と https のみ。シークレットそのものや http は拒否', () => {

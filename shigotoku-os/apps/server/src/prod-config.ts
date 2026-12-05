@@ -13,6 +13,8 @@ export interface ProdConfig {
   analytics?: { measurementId: string };
   /** 運営者用の契約管理。運営用トークンの SHA-256。未設定なら /operator は存在しない */
   operator?: { tokenSha256: string };
+  /** 秘密(OAuth クライアントの secret 等)の保存時暗号化に使う Cloud KMS の鍵名。本番では必須 */
+  kmsKeyName?: string;
   /** Drive へのアクセスに使うスコープ(既定は読み書き。絞る場合は環境変数で指定) */
   driveScopes: string[];
   /** ADC から成り代わるサービスアカウント(鍵ファイルは使わない) */
@@ -77,6 +79,10 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
   const operator = (env.SHIGOTOKU_OPERATOR_TOKEN_SHA256 ?? '').trim().toLowerCase();
   if (operator && !SHA256.test(operator)) throw new ConfigError('SHIGOTOKU_OPERATOR_TOKEN_SHA256 は SHA-256(16進 64 桁)で指定してください(トークンそのものは入れない)');
 
+  const kmsKeyName = (env.SHIGOTOKU_KMS_KEY_NAME ?? '').trim();
+  if (production && !kmsKeyName) throw new ConfigError('本番では SHIGOTOKU_KMS_KEY_NAME(秘密の暗号化に使う Cloud KMS の鍵名)が必要です');
+  if (kmsKeyName && !/^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+$/.test(kmsKeyName)) throw new ConfigError('SHIGOTOKU_KMS_KEY_NAME の形式が不正です(projects/…/locations/…/keyRings/…/cryptoKeys/…)');
+
   return {
     port: Number(env.PORT ?? 8080),
     baseUrl,
@@ -85,6 +91,7 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
     sso: env.SHIGOTOKU_SSO_APPS?.trim() ? parseSso(env.SHIGOTOKU_SSO_APPS) : [],
     analytics: analyticsFromEnv(env),
     operator: operator ? { tokenSha256: operator } : undefined,
+    kmsKeyName: kmsKeyName || undefined,
     driveScopes,
     impersonateServiceAccount: env.SHIGOTOKU_IMPERSONATE_SERVICE_ACCOUNT?.trim() || undefined,
     serviceAccountEmail: env.SHIGOTOKU_SERVICE_ACCOUNT_EMAIL?.trim() || undefined,

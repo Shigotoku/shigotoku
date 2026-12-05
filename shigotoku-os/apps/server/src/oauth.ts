@@ -6,6 +6,7 @@ import { InvalidGrantError, InvalidTargetError, InvalidTokenError } from '@model
 import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { openSecret, sealSecret, secretContext, type EncryptedBlob, type KeyProvider } from './crypto.ts';
 import { newId, SCOPES, type Grant, type Repository, type Scope, type User } from './domain.ts';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -23,6 +24,8 @@ export interface OAuthOptions {
   /** OS の MCP 以外に、トークンの宛先(audience)として許可するアプリの MCP リソース(アプリ・コネクタ。ADR-OS-0021) */
   extraResources?: string[];
   now?: () => number;
+  /** 指定すると、機密クライアントの client_secret を暗号化して保存する(保存時暗号化。KMS など)。未指定は従来どおり */
+  keys?: KeyProvider;
 }
 
 interface Txn {
@@ -70,7 +73,7 @@ interface RefreshRec {
  * トークンと認可コードはハッシュだけを保存する。
  */
 export class ShigotokuOAuthProvider implements OAuthServerProvider {
-  private readonly o: Required<Omit<OAuthOptions, 'repo' | 'resource' | 'consentUrl' | 'extraResources'>> & Pick<OAuthOptions, 'repo' | 'resource' | 'consentUrl' | 'extraResources'>;
+  private readonly o: Required<Omit<OAuthOptions, 'repo' | 'resource' | 'consentUrl' | 'extraResources' | 'keys'>> & Pick<OAuthOptions, 'repo' | 'resource' | 'consentUrl' | 'extraResources' | 'keys'>;
   constructor(opts: OAuthOptions) {
     this.o = {
       accessTokenTtlSec: 15 * 60,
@@ -83,10 +86,27 @@ export class ShigotokuOAuthProvider implements OAuthServerProvider {
 
   get clientsStore(): OAuthRegisteredClientsStore {
     return {
-      getClient: async (id) => (await this.o.repo.getOAuth<OAuthClientInformationFull>('client', id)) ?? undefined,
+      getClient: async (id) => {
+        const rec = await this.o.repo.getOAuth<OAuthClientInformationFull & { secret_sealed?: EncryptedBlob }>('client', id);
+        if (!rec) return undefined;
+        const { secret_sealed: sealed, ...client } = rec;
+        if (!sealed) return client; // 暗号化前に登録された既存のクライアント、または公開クライアント
+        if (!this.o.keys) return undefined; // 鍵がなければ復号できない。認証できないものとして扱う(安全側)
+        try {
+          return { ...client, client_secret: await openSecret(this.o.keys, sealed, secretContext('-', id, 'oauth_client_secret')) };
+        } catch {
+          return undefined;
+        }
+      },
       registerClient: async (info) => {
         const full = info as OAuthClientInformationFull;
-        await this.o.repo.putOAuth('client', full.client_id, full);
+        if (full.client_secret && this.o.keys) {
+          const { client_secret: secret, ...rest } = full;
+          const secret_sealed = await sealSecret(this.o.keys, secret, secretContext('-', full.client_id, 'oauth_client_secret'));
+          await this.o.repo.putOAuth('client', full.client_id, { ...rest, secret_sealed });
+        } else {
+          await this.o.repo.putOAuth('client', full.client_id, full);
+        }
         return full;
       },
     };
