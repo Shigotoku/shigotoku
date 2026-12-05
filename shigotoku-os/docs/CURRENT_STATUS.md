@@ -79,6 +79,6 @@ OS 側は実装・試験済み(アプリ宛てトークン + `/oauth/introspect`
 - **バジット側 SSO**: `buzzit/api/src/routes/shigotokuSso.ts` と `/sso/complete` 画面。`SHIGOTOKU_SSO_*` が揃うまで 404。OS への通信は `effectFetch`(`shigotoku.sso.token`、`BUZZIT_EXTERNAL_READ_ENABLED` が必要)。
 - **UI**: ランウィズの配色(サイドバーは黒、選択はオレンジ)。背景は従来のまま。
 - **未実施・制約**: 実際の Google / Microsoft 接続には GCP 側のクライアント ID とシークレット(環境変数。Git に入れない)が必要。UA による端末判定は偽装可能で、iPadOS Safari は検出できない。バジット側はメール連携の安全のため OS の `email_verified` が必須(Microsoft のみの会社は `verifiedDomains` の登録が必要)。テナントの `allowedDomains`・`microsoftTenantId`・`verifiedDomains`・SSO アプリのシークレットは運営管理(管理画面は未実装)。他 7 アプリの SSO は未着手。本番デプロイ・GCP 変更は未実施。
-- **監査ログの永続化(2026-12-05)**: テナントごとに `tenants/{tid}/audit へ追記(Firestore)。保持期間は 400 日。**Firestore の TTL ポリシー(`audit` コレクショングループの `expireAt`)は GCP 側で設定が必要**(oauth_* も同様)。画面の監査ログは保存分を表示する。
+- **監査ログの永続化(2026-12-05)**: テナントごとに `tenants/{tid}/audit` へ追記(Firestore)。保持期間は 400 日。**Firestore の TTL ポリシー(`audit` コレクショングループの `expireAt`)は GCP 側で設定が必要**(oauth_* も同様)。画面の監査ログは保存分を表示する。
 
 - **運営用の契約管理(2026-12-05)**: `/operator`(運営用トークンで認証。`SHIGOTOKU_OPERATOR_TOKEN_SHA256` を設定したときだけ存在)。会社の登録・更新(契約アプリ・席数・許可ドメイン・Microsoft テナント ID・確認済みドメイン・スマホの扱い・状態)と、最初のオーナーの発行ができる。変更は監査ログに残る。トークンは SHA-256 のみ保持し、失敗が続くと一時的に拒否する。顧客向け API からは到達できない。開発用トークンは `dev-operator`(dev-os のみ)。公開範囲は、本番では IP 制限や Cloud IAP などで運営者だけに絞ることを推奨。
