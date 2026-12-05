@@ -61,6 +61,7 @@
 | `SHIGOTOKU_DRIVE_SCOPES` | 任意 | 既定は `drive`(読み書き)。Drive 系のスコープ以外は拒否 |
 | `SHIGOTOKU_GA_MEASUREMENT_ID` | 任意 | GA4 の測定 ID(`G-…`) |
 | `SHIGOTOKU_SSO_APPS` | 任意 | JSON 配列 `[{"id":"buzzit","secretSha256":"<SHA-256 16進>","redirectUris":["https://…/callback"],"startUrl":"https://…"}]`。**シークレット本体ではなく SHA-256 を入れる**。https のみ |
+| `SHIGOTOKU_OPERATOR_TOKEN_SHA256` | 任意 | 運営用の契約管理(`/operator`)のトークンの SHA-256。未設定なら画面は存在しない。公開範囲は IP 制限・IAP などで運営者に絞ることを推奨 |
 | `PORT` | 任意 | 既定 8080(Cloud Run が設定) |
 | (バジットの API)`SHIGOTOKU_SSO_ISSUER` `_CLIENT_SECRET` `_REDIRECT_URI` `_CLIENT_ID` | | バジット側。`BUZZIT_EXTERNAL_READ_ENABLED=true` も必要 |
 
