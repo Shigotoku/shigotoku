@@ -7,6 +7,7 @@ import type { WritableStorage } from '@shigotoku-os/storage';
 import express, { type Express, type Request, type Response } from 'express';
 import { RateLimiter } from './auth.ts';
 import { approveArtifact, getDocumentInfo, saveArtifact, updateArtifact } from './artifacts.ts';
+import { canOpenApp, canUseAppNow, canViewArea, hasFreeSeat, isAdmin } from '@shigotoku-os/core';
 import { OsError, SCOPES, newId, type DriveBinding, type Repository, type Scope, type User } from './domain.ts';
 import type { ShigotokuOAuthProvider } from './oauth.ts';
 import { createMcpServer } from './tools.ts';
@@ -252,7 +253,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
         const { appUrl, lpUrl, ...rest } = a;
         if (!a.product) return { ...rest, contracted: true, allowed: true, openUrl: null };
         const isContracted = contracted.has(a.id);
-        const allowed = isContracted && (!user.appAccess || user.appAccess.includes(a.id));
+        const allowed = canOpenApp(tenant, user, a.id);
         return { ...rest, contracted: isContracted, allowed, openUrl: allowed ? ((deps.sso ?? []).find((x) => x.id === a.id)?.startUrl ?? appUrl ?? null) : !isContracted ? (lpUrl ?? null) : null };
       }),
     });
@@ -277,7 +278,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const user = await deps.identity.currentUser(req);
     if (!user) return void res.redirect(302, deps.identity.loginUrl(req.originalUrl));
     const tenant = await deps.repo.getTenant(user.tenantId);
-    const allowed = tenant?.status === 'active' && (tenant.contractedApps ?? []).includes(client.id) && (!user.appAccess || user.appAccess.includes(client.id));
+    const allowed = canUseAppNow(tenant, user, client.id);
     if (!allowed) {
       audit({ event: 'sso_denied', user_id: user.id, tenant_id: user.tenantId, app: client.id });
       return void res.redirect(302, back({ error: 'access_denied' }));
@@ -304,7 +305,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const user = await deps.repo.getUser(rec.userId);
     const tenant = user ? await deps.repo.getTenant(user.tenantId) : null;
     // 発行後に契約・権限・状態が変わっていたら渡さない
-    if (!user || user.status !== 'active' || !tenant || tenant.status !== 'active' || !(tenant.contractedApps ?? []).includes(client.id) || (user.appAccess && !user.appAccess.includes(client.id))) return void res.status(400).json({ error: 'invalid_grant' });
+    if (!user || !tenant || !canUseAppNow(tenant, user, client.id)) return void res.status(400).json({ error: 'invalid_grant' });
     // メールを『確認済み』として渡してよいのは、Google ログイン(Google が確認)か、運営者が確認した会社ドメインのときだけ。
     // それ以外では、管理者が他人のメールアドレスでアカウントを発行して、アプリ側の既存アカウントを乗っ取れてしまうため。
     const domain = user.email.split('@')[1]?.toLowerCase() ?? '';
@@ -406,7 +407,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     if (appAccess === 'bad' || areaIds === 'bad') return void res.status(400).json({ error: 'INVALID' });
     if (await deps.repo.findUserByEmail(email)) return void res.status(409).json({ error: 'email_in_use' }); // 他社を含め、存在の詳細は返さない
     const [tenant, all] = await Promise.all([deps.repo.getTenant(user.tenantId), deps.repo.listUsers(user.tenantId)]);
-    if (tenant?.seatLimit !== undefined && all.filter((u) => u.status === 'active').length >= tenant.seatLimit) return void res.status(409).json({ error: 'seat_limit' });
+    if (!hasFreeSeat(tenant, all.filter((u) => u.status === 'active').length)) return void res.status(409).json({ error: 'seat_limit' });
     const created = { id: newId('usr'), tenantId: user.tenantId, email, role: role as User['role'], status: 'active' as const, ...(appAccess ? { appAccess } : {}) };
     await deps.repo.putUser(created);
     if (areaIds) await setMemberAreas(user.tenantId, created.id, areaIds, user.id);
@@ -442,7 +443,6 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
   // --- 領域ごとの閲覧制限 ---
   // 領域に結び付けたフォルダ配下は、restricted のとき owner/admin と許可されたメンバーだけが見える。
   // 制限は保存先(ストレージ)の層で効かせる: 画面・検索・MCP(AI)のどの経路でも、見えない領域は『存在しない』ものとして扱う。
-  const isAdmin = (u: User) => u.role === 'owner' || u.role === 'admin';
   const isMobile = (req?: express.Request): boolean => Boolean(req) && (req!.headers['sec-ch-ua-mobile'] === '?1' || /Mobi|Android|iPhone|iPad|iPod/i.test(String(req!.headers['user-agent'] ?? '')));
   /** 携帯端末からのとき、会社の設定が『制限』(既定)なら、制限中の領域はオーナー・管理者にも見せない(Google のコンテキストアウェアアクセスに倣う) */
   const mobileRestricted = async (user: User, req?: express.Request): Promise<boolean> => isMobile(req) && ((await deps.repo.getTenant(user.tenantId))?.mobilePolicy ?? 'restrict') === 'restrict';
@@ -453,7 +453,7 @@ ${wantsWrite ? '<label><input type="checkbox" name="write" value="1" checked> �
     const info = AREA_CATALOG.map((c) => {
       const acl = acls.get(c.id);
       const restricted = acl ? acl.restricted : c.sensitive;
-      const canView = !restricted || (!mobileLimit && (isAdmin(user) || (acl?.allowedUserIds ?? []).includes(user.id) || (acl?.allowedGroupIds ?? []).some((g) => myGroups.has(g))));
+      const canView = canViewArea({ restricted, acl, user, myGroupIds: myGroups, mobileLimited: mobileLimit });
       return { catalog: c, acl, restricted, canView };
     });
     const hiddenFolders = info.filter((i) => !i.canView && i.acl?.folderId).map((i) => i.acl!.folderId!);

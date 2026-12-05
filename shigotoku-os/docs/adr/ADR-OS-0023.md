@@ -70,3 +70,6 @@ Control (運営・契約・売上・顧客管理)
 2026-12-05: `packages/core`(`@shigotoku-os/core`)を作成。`Tenant` / `User` / `Group` / `AreaAcl` の型と、アプリ・領域のカタログを移した。
 `apps/server` の `domain.ts` は互換のため再エクスポートしており、既存のコードは変更なし。テストは変更前と同じ結果(188 件成功、12 件はエミュレータ要)。
 次は、契約・席数・権限の判定ロジック(`areaView` の可否、席数チェックなど)を `os-app.ts` から core の関数へ移す。
+
+2026-12-05(続き): 契約・席数・権限の判定(isAdmin / canOpenApp / canUseAppNow / hasFreeSeat / canViewArea)を `packages/core/src/access.ts` に移し、`os-app.ts` はそれを呼ぶだけにした。判定の単体テスト付き。全 205 件成功(エミュレータ込み)。残り: 管理画面・MCP の経路ごとの判定の洗い出し、段階2(別サービス化)。
+
