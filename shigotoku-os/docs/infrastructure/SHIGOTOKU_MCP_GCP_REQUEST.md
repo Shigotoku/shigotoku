@@ -1,4 +1,4 @@
-# SHIGOTOKU_MCP_GCP_REQUEST — MCP サーバーの GCP 設定依頼書(2026-12-04)
+# SHIGOTOKU_MCP_GCP_REQUEST — MCP サーバーの GCP 設定依頼書(2026-12-05 改訂)
 
 対象: ChatGPT 側のインフラ担当者。**Cursor 側は GCP の変更・本番デプロイ・DNS 変更を行っていない。** 共通項目は `infrastructure/GCP_REQUEST.md`、OAuth の詳細は `infrastructure/MCP_OAUTH_REQUEST.md`、デプロイ手順は `DEPLOYMENT.md`。本書は MCP 固有の依頼と、2026-12-04 時点の事実・変更点をまとめる。
 
@@ -13,7 +13,7 @@
 - OAuth の認可サーバー機能(`/authorize` `/token` `/register` `/revoke` `/oauth/consent` `/oauth/introspect`)は OS 側サービス(`os-api`)と同一アプリで動く。**複数インスタンスで動かしても接続が切れない**(OAuth 状態は Firestore に保存済み。2026-12-04 実装)。最小インスタンス数 ≥ 1 を推奨(コールドスタートで ChatGPT のタイムアウトを避ける)。
 
 ## 3. 必要 API
-run、firestore、cloudkms、secretmanager、artifactregistry、drive(Drive API)、(任意)cloudbuild。
+run、firestore、cloudkms、secretmanager、artifactregistry、drive(Drive API)、iamcredentials(サービスアカウントの成り代わり)、(任意)cloudbuild。**Cloud Build と GitHub Actions は課金の問題があるため使わない方針**(ローカルから手動デプロイ)。
 
 ## 4. IAM(最小権限・鍵は作らない)
 | SA | 付与(対象は当該リソースのみ) |
@@ -28,15 +28,15 @@ run、firestore、cloudkms、secretmanager、artifactregistry、drive(Drive API)
 
 ## 6. MCP クライアント向け OAuth 仕様(実装済み)
 OAuth 2.1 + PKCE(S256 のみ)、動的クライアント登録、リフレッシュトークンのローテーション(再提示は接続ごと失効)、`resource` 指定(RFC 8707)でトークンの宛先を固定。メタデータ: `/.well-known/oauth-authorization-server`、`/.well-known/oauth-protected-resource/mcp`。トークンは不透明でハッシュのみ保存。アクセストークン 15 分、リフレッシュ 30 日。MCP のトークンと Google OAuth のトークンは完全に別系統。
-- **スコープ:** `files:read`(検索・読取)、`files:write`(新規保存。既存の更新・削除は MCP から不可。承認は人間のみ)。
+- **スコープ:** `files:read`(検索・読取)、`files:write`(新規保存と、OS 管理下の成果物の更新 `update_document`。更新は `expected_version` による競合検出つきで、承認済み・版が古い場合は上書きせず改訂版を新規作成して再承認が必要。Drive 上の既存ファイルの上書き・削除・共有変更・承認のツールは MCP に存在しない。承認は人間のみ)。
 - アプリ・コネクタ(ADR-OS-0021): `/oauth/introspect`(RFC 7662 相当)をアプリのバックチャネルから呼ぶ。アプリの資格情報は SHA-256 のみ保持。
 
 ## 7. Google Drive・共有ドライブの接続方式
 - 検証: サービスアカウント impersonation(admin@shigotoku.com)。メディトクの指定共有ドライブ「社内情報 ChatGPT×Cursor」の許可フォルダのみ。ID は設定ファイルで渡す(コードにハードコードしない)。
-- 本番: ユーザー単位 OAuth(`drive.file` + Picker)が原則。共有フォルダ方式(顧客が OS の SA に共有)は併用案(取り違え防止の検証ファイル方式を実装済み)。`drive.file` で企業の共有利用が成立するか(REQ-DRV-010)は**未検証**。成立しない場合は制限付きスコープの審査(数週間)が必要。
+- 本番(現状): **実装済みは共有フォルダ方式**(顧客が OS の SA に共有。取り違え防止の検証ファイル方式)。ユーザー単位 OAuth(`drive.file` + Picker)は未実装で、検証後に判断する。`drive.file` で企業の共有利用が成立するか(REQ-DRV-010)は**未検証**。成立しない場合は制限付きスコープの審査(数週間)が必要。
 
 ## 8. Secret Manager / KMS
-Secret: `google-oauth-client-secret`、`session-secret`、`csrf-secret`。KMS: 東京の鍵リング 1 つ、Google トークン等の暗号化用 1 鍵(`CloudKmsKeyProvider` に実クライアントを注入して検証する。**未検証**)。
+Secret: `google-oauth-client-secret`(ログイン用)、`microsoft-oauth-client-secret`、`csrf-secret`(32 文字以上。全インスタンス共通。環境変数 `SHIGOTOKU_CSRF_SECRET`)、(任意)運営用トークンの SHA-256。KMS: 東京の鍵リング 1 つ、秘密の暗号化用 1 鍵(OAuth の `client_secret` を保存時暗号化。`SHIGOTOKU_KMS_KEY_NAME` が本番で必須。実 KMS は**未検証**)。
 
 ## 9. DNS・独自ドメイン
 `mcp.shigotoku.com`(Cloud Run ドメインマッピング)。DNS 変更は承認後に担当者が実施。ChatGPT からの接続試験は、この公開 HTTPS が前提。

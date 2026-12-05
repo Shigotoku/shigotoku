@@ -35,6 +35,7 @@ const app = createOsApp({
   sso: cfg.sso,
   analytics: cfg.analytics,
   operator: cfg.operator,
+  csrfSecret: cfg.csrfSecret || undefined,
   resolveStorage: async (b) => new ScopedStorage(drive, { rootId: b.rootFolderId }),
   storageProvider: 'google-drive',
   serviceAccountEmail: cfg.serviceAccountEmail,

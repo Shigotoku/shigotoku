@@ -52,6 +52,7 @@
 
 | 名前 | 必須 | 内容 |
 |---|---|---|
+| `SHIGOTOKU_CSRF_SECRET` | ○(本番) | 32 文字以上のランダムな値。**全インスタンスで共通**(同意画面の CSRF トークンを別のインスタンスが検証するため) |
 | `SHIGOTOKU_ENV` | ○ | `production`(https 必須・GA4 有効化) |
 | `SHIGOTOKU_BASE_URL` | ○ | `https://os.shigotoku.com` のように、パスなしの https URL |
 | `SHIGOTOKU_GOOGLE_CLIENT_ID` / `_SECRET` | どちらか | OS ログイン用 Google(両方そろえて設定) |

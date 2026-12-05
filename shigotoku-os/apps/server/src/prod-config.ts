@@ -15,6 +15,8 @@ export interface ProdConfig {
   operator?: { tokenSha256: string };
   /** 秘密(OAuth クライアントの secret 等)の保存時暗号化に使う Cloud KMS の鍵名。本番では必須 */
   kmsKeyName?: string;
+  /** CSRF トークンの共有鍵(複数インスタンスで共通) */
+  csrfSecret: string;
   /** Drive へのアクセスに使うスコープ(既定は読み書き。絞る場合は環境変数で指定) */
   driveScopes: string[];
   /** ADC から成り代わるサービスアカウント(鍵ファイルは使わない) */
@@ -83,6 +85,10 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
   if (production && !kmsKeyName) throw new ConfigError('本番では SHIGOTOKU_KMS_KEY_NAME(秘密の暗号化に使う Cloud KMS の鍵名)が必要です');
   if (kmsKeyName && !/^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+$/.test(kmsKeyName)) throw new ConfigError('SHIGOTOKU_KMS_KEY_NAME の形式が不正です(projects/…/locations/…/keyRings/…/cryptoKeys/…)');
 
+  const csrfSecret = (env.SHIGOTOKU_CSRF_SECRET ?? '').trim();
+  if (production && csrfSecret.length < 32) throw new ConfigError('本番では SHIGOTOKU_CSRF_SECRET(32 文字以上のランダムな値。全インスタンスで共通)が必要です');
+  if (csrfSecret && csrfSecret.length < 16) throw new ConfigError('SHIGOTOKU_CSRF_SECRET が短すぎます');
+
   return {
     port: Number(env.PORT ?? 8080),
     baseUrl,
@@ -92,6 +98,7 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
     analytics: analyticsFromEnv(env),
     operator: operator ? { tokenSha256: operator } : undefined,
     kmsKeyName: kmsKeyName || undefined,
+    csrfSecret,
     driveScopes,
     impersonateServiceAccount: env.SHIGOTOKU_IMPERSONATE_SERVICE_ACCOUNT?.trim() || undefined,
     serviceAccountEmail: env.SHIGOTOKU_SERVICE_ACCOUNT_EMAIL?.trim() || undefined,

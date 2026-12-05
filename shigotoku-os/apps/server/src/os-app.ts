@@ -77,6 +77,8 @@ export interface OsAppDeps {
   sso?: SsoApp[];
   /** 運営者用の契約管理(/operator)。指定しなければ存在しない */
   operator?: OperatorConfig;
+  /** CSRF トークンの共有鍵(Secret Manager から。16 文字以上)。複数インスタンスの本番では必須 */
+  csrfSecret?: string;
   /** GA4 の計測(本番のみ。analyticsFromEnv の結果を渡す)。未指定は計測しない */
   analytics?: { measurementId: string };
   connectors?: ConnectorApp[];
@@ -116,7 +118,8 @@ export function createOsApp(deps: OsAppDeps): Express {
     }
   };
   const limiter = new RateLimiter(deps.rateLimitPerMinute ?? 60);
-  const secret = randomBytes(32);
+  // CSRF トークンの鍵。複数インスタンスで同じ値を使う必要がある(同意画面のトークンを別のインスタンスが検証するため)。未指定はプロセスごとの乱数(開発・単体用)
+  const secret = deps.csrfSecret ? createHash('sha256').update(deps.csrfSecret).digest() : randomBytes(32);
   const csrf = (txnOrScope: string, userId: string): string =>
     createHash('sha256').update(secret).update(`${txnOrScope}|${userId}`).digest('hex');
 
