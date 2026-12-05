@@ -18,6 +18,7 @@ import { AREA_CATALOG } from './areas-catalog.ts';
 import { appHtml } from './ui.ts';
 import { mountLogin, type LoginConfig } from './login.ts';
 import { mountOperator, type OperatorConfig } from './operator.ts';
+import { mountDriveOAuth, type DriveOAuthDeps } from './drive-oauth.ts';
 
 export interface IdentityProvider {
   currentUser(req: Request): Promise<User | null>;
@@ -78,6 +79,8 @@ export interface OsAppDeps {
   sso?: SsoApp[];
   /** 運営者用の契約管理(/operator)。指定しなければ存在しない */
   operator?: OperatorConfig;
+  /** Drive のユーザー単位 OAuth(drive.file)。設定したときだけ /drive/oauth/* と /api/drive/* が有効 */
+  driveOAuth?: DriveOAuthDeps;
   /** CSRF トークンの共有鍵(Secret Manager から。16 文字以上)。複数インスタンスの本番では必須 */
   csrfSecret?: string;
   /** GA4 の計測(本番のみ。analyticsFromEnv の結果を渡す)。未指定は計測しない */
@@ -129,6 +132,7 @@ export function createOsApp(deps: OsAppDeps): Express {
   app.get('/healthz', (_req, res) => void res.json({ status: 'ok' }));
   if (deps.login) mountLogin(app, deps.repo, deps.login, (e) => audit(e));
   if (deps.operator) mountOperator(app, deps.repo, deps.operator, (e) => audit(e));
+  if (deps.driveOAuth) mountDriveOAuth(app, { deps: deps.driveOAuth, currentUser: (req) => deps.identity.currentUser(req), loginUrl: (next) => deps.identity.loginUrl(next), audit: (e) => audit(e) });
 
   // --- スマホの扱い(会社の設定)。block: 携帯端末からは画面も API も使えない。restrict(既定)は領域側で制限する。
   // 注意: 端末の種類は User-Agent / Sec-CH-UA-Mobile による判定で、偽装できる。確実な端末の制御は、会社の ID 基盤

@@ -39,6 +39,22 @@ function contract(name: string, make: () => Repository, opts: { skip?: boolean; 
       expect((await repo.findTenantBindingByFolder(`S-${run}`))?.tenantId).toBe(T1);
     });
 
+    it('Drive 接続: 利用者ごと・テナントごとに分かれ、保存・更新・削除できる。保存先(binding)も削除できる', async () => {
+      const uid = `du-${run}`;
+      const sealed = { v: 1 as const, kid: 'k', iv: 'aa', ct: 'bb', tag: 'cc' } as never;
+      const c = { userId: uid, tenantId: T1, status: 'active' as const, scopes: ['https://www.googleapis.com/auth/drive.file'], refreshSealed: sealed, rootFolderId: 'root1', files: [], connectedAt: 'a', updatedAt: 'a' };
+      await repo.putDriveConnection(c);
+      expect((await repo.getDriveConnection(T1, uid))?.rootFolderId).toBe('root1');
+      expect(await repo.getDriveConnection(T2, uid)).toBeNull();
+      await repo.putDriveConnection({ ...c, status: 'needs_reauth' });
+      expect((await repo.getDriveConnection(T1, uid))?.status).toBe('needs_reauth');
+      await repo.deleteDriveConnection(T1, uid);
+      expect(await repo.getDriveConnection(T1, uid)).toBeNull();
+      await repo.putBinding({ userId: uid, tenantId: T1, rootFolderId: 'r', source: 'user_oauth' });
+      expect((await repo.getBinding(uid))?.source).toBe('user_oauth');
+      await repo.deleteBinding(uid);
+      expect(await repo.getBinding(uid)).toBeNull();
+    });
     it('グループ: テナントごとに分かれ、保存・更新・削除できる', async () => {
       const g = { id: `grp-${run}`, tenantId: T1, name: '営業部', memberIds: ['a'] };
       await repo.putGroup(g);

@@ -27,6 +27,26 @@ describe('本番設定(環境変数)', () => {
     bad({ ...base, SHIGOTOKU_OPERATOR_TOKENS: sha }); // メールなし
     bad({ ...base, SHIGOTOKU_OPERATOR_TOKENS: 'admin@shigotoku.com:plain-token' }); // ハッシュではない
     bad({ ...base, SHIGOTOKU_OPERATOR_TOKEN_SHA256: sha }); // 旧変数
+  });  it('Drive 用 OAuth の設定: ログイン用とは別。KMS・CSRF 共有鍵・対の指定が必要', () => {
+    const d = { ...base, SHIGOTOKU_DRIVE_OAUTH_CLIENT_ID: 'did', SHIGOTOKU_DRIVE_OAUTH_CLIENT_SECRET: 'dsec' };
+    const c = prodConfigFromEnv({ ...d, SHIGOTOKU_DRIVE_PICKER_API_KEY: 'pk', SHIGOTOKU_DRIVE_PICKER_APP_ID: '123456789012' });
+    expect(c.driveOAuth).toEqual({ clientId: 'did', clientSecret: 'dsec', redirectUri: 'https://os.example.com/drive/oauth/callback', pickerApiKey: 'pk', pickerAppId: '123456789012' });
+    expect(c.driveOAuth?.redirectUri).not.toBe(new URL('/login/google/callback', 'https://os.example.com').toString());
+    expect(prodConfigFromEnv(base).driveOAuth).toBeUndefined();
+    const bad = (env: Record<string, string>) => expect(() => prodConfigFromEnv(env)).toThrow(ConfigError);
+    bad({ ...base, SHIGOTOKU_DRIVE_OAUTH_CLIENT_ID: 'did' }); // 片方だけ
+    bad({ ...d, SHIGOTOKU_DRIVE_PICKER_API_KEY: 'pk' }); // appId なし
+    bad({ ...d, SHIGOTOKU_DRIVE_PICKER_API_KEY: 'pk', SHIGOTOKU_DRIVE_PICKER_APP_ID: 'abc' }); // 数字でない
+    bad({ ...base, SHIGOTOKU_DRIVE_PICKER_API_KEY: 'pk', SHIGOTOKU_DRIVE_PICKER_APP_ID: '123456789012' }); // OAuth なしの Picker
+    bad({ ...d, SHIGOTOKU_KMS_KEY_NAME: '', SHIGOTOKU_ENV: 'development', SHIGOTOKU_BASE_URL: 'http://localhost:8790' }); // KMS なし
+  });  it('MCP の公開 URL: 既定は <baseUrl>/mcp。別ホスト(mcp.…)も指定できる。不備は起動しない', () => {
+    expect(prodConfigFromEnv(base).mcpUrl.href).toBe('https://os.example.com/mcp');
+    expect(prodConfigFromEnv({ ...base, SHIGOTOKU_MCP_URL: 'https://mcp.example.com/mcp' }).mcpUrl.href).toBe('https://mcp.example.com/mcp');
+    const bad = (env: Record<string, string>) => expect(() => prodConfigFromEnv(env)).toThrow(ConfigError);
+    bad({ ...base, SHIGOTOKU_MCP_URL: 'http://mcp.example.com/mcp' });
+    bad({ ...base, SHIGOTOKU_MCP_URL: 'https://mcp.example.com/' });
+    bad({ ...base, SHIGOTOKU_MCP_URL: 'https://mcp.example.com/mcp/' });
+    bad({ ...base, SHIGOTOKU_MCP_URL: 'https://mcp.example.com/mcp?x=1' });
   });  it('不備があれば起動させない', () => {
     const bad = (env: Record<string, string>) => expect(() => prodConfigFromEnv(env)).toThrow(ConfigError);
     bad({});

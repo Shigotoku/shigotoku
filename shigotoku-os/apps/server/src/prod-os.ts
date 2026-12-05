@@ -1,6 +1,8 @@
 // 本番の起動ファイル。設定は環境変数のみ(prod-config.ts)。不備があれば起動しない。
 //   node apps/server/src/prod-os.ts
+import { createHash } from 'node:crypto';
 import { GoogleDriveClient, ScopedStorage, createDriveAuth } from '@shigotoku-os/storage';
+import { userDriveAuth, type DriveOAuthDeps } from './drive-oauth.ts';
 import { ConfigError, prodConfigFromEnv } from './prod-config.ts';
 import { FirestoreRepository } from './firestore-repository.ts';
 import { CloudKmsKeyProvider, type KmsLike } from './crypto.ts';
@@ -17,7 +19,7 @@ try {
 }
 
 const repo = new FirestoreRepository();
-const mcpUrl = new URL('/mcp', cfg.baseUrl);
+const mcpUrl = cfg.mcpUrl;
 // 秘密の保存時暗号化(Cloud KMS。ADC で接続し、鍵ファイルは使わない)
 let keys: CloudKmsKeyProvider | undefined;
 if (cfg.kmsKeyName) {
@@ -26,6 +28,13 @@ if (cfg.kmsKeyName) {
 }
 const provider = new ShigotokuOAuthProvider({ repo, resource: mcpUrl, consentUrl: new URL('/oauth/consent', cfg.baseUrl), keys });
 const drive = new GoogleDriveClient({ auth: createDriveAuth({ scopes: cfg.driveScopes, impersonateServiceAccount: cfg.impersonateServiceAccount }) });
+
+// Drive のユーザー単位 OAuth(drive.file)。有効なときだけ、利用者ごとの接続で Drive に触れる
+let driveOAuth: DriveOAuthDeps | undefined;
+if (cfg.driveOAuth) {
+  if (!keys) throw new Error('Drive OAuth には KMS が必要です');
+  driveOAuth = { repo, keys, cfg: cfg.driveOAuth, stateKey: createHash('sha256').update('drive-oauth|' + cfg.csrfSecret).digest() };
+}
 
 const app = createOsApp({
   repo,
@@ -36,7 +45,11 @@ const app = createOsApp({
   analytics: cfg.analytics,
   operator: cfg.operator,
   csrfSecret: cfg.csrfSecret || undefined,
-  resolveStorage: async (b) => new ScopedStorage(drive, { rootId: b.rootFolderId }),
+  driveOAuth,
+  resolveStorage: async (b) =>
+    b.source === 'user_oauth' && driveOAuth
+      ? new ScopedStorage(new GoogleDriveClient({ auth: userDriveAuth(driveOAuth, b.tenantId, b.userId, (e) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...e }))) }), { rootId: b.rootFolderId })
+      : new ScopedStorage(drive, { rootId: b.rootFolderId }),
   storageProvider: 'google-drive',
   serviceAccountEmail: cfg.serviceAccountEmail,
   issuerUrl: cfg.baseUrl,

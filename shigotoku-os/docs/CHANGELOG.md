@@ -95,3 +95,11 @@ pm install 後、型チェック合格、テスト 7 ファイル / 113 合格�
 ## 2026-12-04(追記)
 - OAuth 状態(クライアント・同意要求・認可コード・トークン)を Repository へ永続化。失効トークンで 500 + スタック漏えいしていた不具合を修正(認証エラー文面を ASCII 化)。dev login の本番ガード。追加セキュリティ試験。Firestore エミュレータ 130 件合格。
 - AI Bridge を実 Grok CLI で検証、作業ブランチを毎回基点ブランチから分岐するよう修正。
+
+## 2026-12-05
+- Drive ユーザー OAuth(drive.file)のサーバー側を追加(認可・暗号化保存・更新・失効検知・解除・Picker 用トークン・ファイル登録・監査)。DriveConnection をリポジトリに追加(Memory / Firestore)。テスト 14 件。
+- `SHIGOTOKU_MCP_URL` を追加(MCP を別ホストで公開できる)。
+- 運営者の入場ポリシー(shigotoku.com かつ許可リスト。既定 admin@shigotoku.com のみ)と、運営者ごとのトークン(`SHIGOTOKU_OPERATOR_TOKENS`)。旧 `SHIGOTOKU_OPERATOR_TOKEN_SHA256` は廃止。
+- グループ(部署・チーム)単位の領域閲覧許可。`packages/core` の切り出し(型・カタログ・契約・席数・権限の判定)。
+- 使い方ガイド(バジット)を再構成。
+- ADR-OS-0023〜0026、CONTROL_REQUIREMENTS、CHATGPT_REPORT_v1.3 を追加。

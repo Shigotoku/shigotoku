@@ -1,6 +1,7 @@
 // 本番の設定を環境変数から組み立てる(値は Secret Manager 等から注入。コード・Git には入れない)。
 // 方針: 不備があれば起動しない(フェイルクローズ)。開発用ログインは本番では使えない。
 import { DEFAULT_OPERATOR_POLICY, type OperatorPolicy } from '@shigotoku-os/core';
+import type { DriveOAuthConfig } from './drive-oauth.ts';
 import type { LoginConfig } from './login.ts';
 import type { SsoApp } from './os-app.ts';
 import { analyticsFromEnv } from './analytics.ts';
@@ -8,12 +9,16 @@ import { analyticsFromEnv } from './analytics.ts';
 export interface ProdConfig {
   port: number;
   baseUrl: URL;
+  /** MCP のリソース URL(例 https://mcp.shigotoku.com/mcp)。OS と別のホスト名で公開するときに指定。未設定は <baseUrl>/mcp */
+  mcpUrl: URL;
   production: boolean;
   login: LoginConfig;
   sso: SsoApp[];
   analytics?: { measurementId: string };
   /** 運営者用の契約管理。運営者ごとのトークン(メール + SHA-256)と入場ポリシー。未設定なら /operator は存在しない */
   operator?: { tokens: { email: string; sha256: string }[]; policy: OperatorPolicy };
+  /** Drive のユーザー単位 OAuth(drive.file)。ログイン用とは別のクライアント。未設定なら無効 */
+  driveOAuth?: DriveOAuthConfig;
   /** 秘密(OAuth クライアントの secret 等)の保存時暗号化に使う Cloud KMS の鍵名。本番では必須 */
   kmsKeyName?: string;
   /** CSRF トークンの共有鍵(複数インスタンスで共通) */
@@ -64,6 +69,12 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
   if (production && baseUrl.protocol !== 'https:') throw new ConfigError('本番の SHIGOTOKU_BASE_URL は https にしてください');
   if (production && (baseUrl.pathname !== '/' || baseUrl.search || baseUrl.hash)) throw new ConfigError('SHIGOTOKU_BASE_URL にパスやクエリは含めないでください');
 
+  const mcpRaw = (env.SHIGOTOKU_MCP_URL ?? '').trim();
+  const mcpUrl = mcpRaw ? new URL(mcpRaw) : new URL('/mcp', baseUrl);
+  if (mcpRaw) {
+    if (production && mcpUrl.protocol !== 'https:') throw new ConfigError('本番の SHIGOTOKU_MCP_URL は https にしてください');
+    if (mcpUrl.search || mcpUrl.hash || mcpUrl.pathname === '/' || mcpUrl.pathname.endsWith('/')) throw new ConfigError('SHIGOTOKU_MCP_URL はパスつきで、クエリなし・末尾スラッシュなしで指定してください(例 https://mcp.example.com/mcp)');
+  }
   const login: LoginConfig = { baseUrl, secureCookie: baseUrl.protocol === 'https:' };
   const gid = (env.SHIGOTOKU_GOOGLE_CLIENT_ID ?? '').trim();
   const gsec = (env.SHIGOTOKU_GOOGLE_CLIENT_SECRET ?? '').trim();
@@ -82,22 +93,34 @@ export function prodConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProdCon
   if ((env.SHIGOTOKU_OPERATOR_TOKEN_SHA256 ?? '').trim()) throw new ConfigError('SHIGOTOKU_OPERATOR_TOKEN_SHA256 は廃止しました。運営者ごとに SHIGOTOKU_OPERATOR_TOKENS(メール:SHA-256 をカンマ区切り)を使ってください');
   const operator = parseOperator(env);
 
+  const dId = (env.SHIGOTOKU_DRIVE_OAUTH_CLIENT_ID ?? '').trim();
+  const dSecret = (env.SHIGOTOKU_DRIVE_OAUTH_CLIENT_SECRET ?? '').trim();
+  if (!!dId !== !!dSecret) throw new ConfigError('SHIGOTOKU_DRIVE_OAUTH_CLIENT_ID と SHIGOTOKU_DRIVE_OAUTH_CLIENT_SECRET は対で指定してください');
+  const pickerApiKey = (env.SHIGOTOKU_DRIVE_PICKER_API_KEY ?? '').trim();
+  const pickerAppId = (env.SHIGOTOKU_DRIVE_PICKER_APP_ID ?? '').trim();
+  if (!!pickerApiKey !== !!pickerAppId) throw new ConfigError('SHIGOTOKU_DRIVE_PICKER_API_KEY と SHIGOTOKU_DRIVE_PICKER_APP_ID は対で指定してください');
+  if (pickerAppId && !/^[0-9]{6,20}$/.test(pickerAppId)) throw new ConfigError('SHIGOTOKU_DRIVE_PICKER_APP_ID は Google Cloud のプロジェクト番号(数字)で指定してください');
+  if ((pickerApiKey && !dId)) throw new ConfigError('Picker を使うには Drive 用 OAuth クライアントの設定が必要です');
   const kmsKeyName = (env.SHIGOTOKU_KMS_KEY_NAME ?? '').trim();
+  if (dId && !kmsKeyName) throw new ConfigError('Drive 用 OAuth には SHIGOTOKU_KMS_KEY_NAME(リフレッシュトークンの暗号化)が必要です');
   if (production && !kmsKeyName) throw new ConfigError('本番では SHIGOTOKU_KMS_KEY_NAME(秘密の暗号化に使う Cloud KMS の鍵名)が必要です');
   if (kmsKeyName && !/^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+$/.test(kmsKeyName)) throw new ConfigError('SHIGOTOKU_KMS_KEY_NAME の形式が不正です(projects/…/locations/…/keyRings/…/cryptoKeys/…)');
 
   const csrfSecret = (env.SHIGOTOKU_CSRF_SECRET ?? '').trim();
   if (production && csrfSecret.length < 32) throw new ConfigError('本番では SHIGOTOKU_CSRF_SECRET(32 文字以上のランダムな値。全インスタンスで共通)が必要です');
+  if (dId && csrfSecret.length < 32) throw new ConfigError('Drive 用 OAuth には SHIGOTOKU_CSRF_SECRET(32 文字以上。認可リクエストの署名に使う)が必要です');
   if (csrfSecret && csrfSecret.length < 16) throw new ConfigError('SHIGOTOKU_CSRF_SECRET が短すぎます');
 
   return {
     port: Number(env.PORT ?? 8080),
     baseUrl,
+    mcpUrl,
     production,
     login,
     sso: env.SHIGOTOKU_SSO_APPS?.trim() ? parseSso(env.SHIGOTOKU_SSO_APPS) : [],
     analytics: analyticsFromEnv(env),
     operator,
+    driveOAuth: dId ? { clientId: dId, clientSecret: dSecret, redirectUri: new URL('/drive/oauth/callback', baseUrl).toString(), ...(pickerApiKey ? { pickerApiKey, pickerAppId } : {}) } : undefined,
     kmsKeyName: kmsKeyName || undefined,
     csrfSecret,
     driveScopes,

@@ -63,6 +63,9 @@
 | `SHIGOTOKU_DRIVE_SCOPES` | 任意 | 既定は `drive`(読み書き)。Drive 系のスコープ以外は拒否 |
 | `SHIGOTOKU_GA_MEASUREMENT_ID` | 任意 | GA4 の測定 ID(`G-…`) |
 | `SHIGOTOKU_SSO_APPS` | 任意 | JSON 配列 `[{"id":"buzzit","secretSha256":"<SHA-256 16進>","redirectUris":["https://…/callback"],"startUrl":"https://…"}]`。**シークレット本体ではなく SHA-256 を入れる**。https のみ |
+| `SHIGOTOKU_MCP_URL` | 任意 | MCP のリソース URL(例 `https://mcp.shigotoku.com/mcp`)。未設定は `<BASE_URL>/mcp` |
+| `SHIGOTOKU_DRIVE_OAUTH_CLIENT_ID` / `SHIGOTOKU_DRIVE_OAUTH_CLIENT_SECRET` | 任意(対) | Drive 用 OAuth(drive.file)。ログイン用とは別のクライアント。リダイレクト URI は `<BASE_URL>/drive/oauth/callback`。有効にすると KMS と CSRF 共有鍵(32 文字以上)が必須。SECRET は Secret Manager |
+| `SHIGOTOKU_DRIVE_PICKER_API_KEY` / `SHIGOTOKU_DRIVE_PICKER_APP_ID` | 任意(対) | Google Picker 用の API キー(リファラ制限)とプロジェクト番号 |
 | `SHIGOTOKU_OPERATOR_TOKENS` | 任意 | 運営用の契約管理(`/operator`)。`メール:トークンのSHA-256` のカンマ区切り(例 `admin@shigotoku.com:<sha256>`)。未設定なら画面は存在しない。旧 `SHIGOTOKU_OPERATOR_TOKEN_SHA256` は廃止(設定すると起動しない) |
 | `SHIGOTOKU_OPERATOR_EMAILS` | 任意 | 運営者として入れるメール(カンマ区切り)。既定は `admin@shigotoku.com` のみ。`shigotoku.com` 以外は常に不可 |
 | `SHIGOTOKU_OPERATOR_DOMAIN_OPEN` | 任意 | `true` にすると `shigotoku.com` のメールを持つ人は誰でも入れる(責任者が決めたら切り替える)。既定は false。公開範囲は IP 制限・IAP などで運営者に絞ることを推奨 |

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Firestore, type DocumentData } from '@google-cloud/firestore';
-import { OsError, type Artifact, type AreaAcl, type CalendarEvent, type Task, type OAuthKind, type DriveBinding, type Grant, type Group, type Operation, type Repository, type Tenant, type User } from './domain.ts';
+import { OsError, type Artifact, type AreaAcl, type CalendarEvent, type Task, type OAuthKind, type DriveBinding, type DriveConnection, type Grant, type Group, type Operation, type Repository, type Tenant, type User } from './domain.ts';
 
 /**
  * Firestore 実装(東京リージョン想定)。【エミュレータ未実行: 本 PC に Java/firebase-tools がないため、
@@ -167,6 +167,18 @@ export class FirestoreRepository implements Repository {
       const { expireAt: _e, ...rest } = d.data();
       return rest;
     });
+  }
+  async putDriveConnection(c: DriveConnection): Promise<void> {
+    await this.db.doc('tenants/' + c.tenantId + '/drive_connections/' + c.userId).set(c as unknown as DocumentData);
+  }
+  async getDriveConnection(tenantId: string, userId: string): Promise<DriveConnection | null> {
+    return this.read<DriveConnection>('tenants/' + tenantId + '/drive_connections/' + userId);
+  }
+  async deleteDriveConnection(tenantId: string, userId: string): Promise<void> {
+    await this.db.doc('tenants/' + tenantId + '/drive_connections/' + userId).delete();
+  }
+  async deleteBinding(userId: string): Promise<void> {
+    await this.db.doc('bindings/' + userId).delete();
   }
   async putGroup(g: Group): Promise<void> {
     await this.db.doc(('tenants/' + g.tenantId + '/groups/' + g.id)).set(g as unknown as DocumentData);

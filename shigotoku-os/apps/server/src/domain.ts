@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { EncryptedBlob } from './crypto.ts';
 import type { Tenant, User, AreaAcl, Group } from '@shigotoku-os/core';
 export type { Tenant, User, AreaAcl, Group } from '@shigotoku-os/core';
 
@@ -30,6 +31,24 @@ export interface DriveBinding {
   userId: string;
   tenantId: string;
   rootFolderId: string;
+  /** 保存先の方式。未設定は共有フォルダ方式(サービスアカウント)。user_oauth は利用者本人の Drive(drive.file) */
+  source?: 'service_account' | 'user_oauth';
+}
+
+/** 利用者の Drive 用 OAuth 接続(ログイン用の OAuth とは別)。トークンは暗号化して保持し、画面・ログには出さない */
+export interface DriveConnection {
+  userId: string;
+  tenantId: string;
+  /** needs_reauth: Google 側で失効した。再接続するまで Drive に触れない */
+  status: 'active' | 'needs_reauth';
+  scopes: string[];
+  refreshSealed: EncryptedBlob;
+  /** このアプリが作った置き場フォルダ(drive.file でアクセスできる) */
+  rootFolderId: string;
+  /** Picker で選んで登録したファイル(drive.file で触れるのは、これと上のフォルダ内のものだけ) */
+  files: { id: string; name: string; mimeType: string }[];
+  connectedAt: string;
+  updatedAt: string;
 }
 
 /** MCP クライアントごとの許可(接続)。接続解除 = revokedAt を立てる */
@@ -159,6 +178,10 @@ export interface Repository {
 
   putAreaAcl(a: AreaAcl): Promise<void>;
   listAreaAcls(tenantId: string): Promise<AreaAcl[]>;
+  putDriveConnection(c: DriveConnection): Promise<void>;
+  getDriveConnection(tenantId: string, userId: string): Promise<DriveConnection | null>;
+  deleteDriveConnection(tenantId: string, userId: string): Promise<void>;
+  deleteBinding(userId: string): Promise<void>;
   putGroup(g: Group): Promise<void>;
   listGroups(tenantId: string): Promise<Group[]>;
   deleteGroup(tenantId: string, id: string): Promise<void>;
@@ -309,6 +332,20 @@ export class MemoryRepository implements Repository {
   }
   async deleteGroup(tenantId: string, id: string) {
     if (this.groups.get(id)?.tenantId === tenantId) this.groups.delete(id);
+  }
+  readonly driveConns = new Map<string, DriveConnection>();
+  async putDriveConnection(c: DriveConnection) {
+    this.driveConns.set(c.tenantId + '|' + c.userId, structuredClone(c));
+  }
+  async getDriveConnection(tenantId: string, userId: string) {
+    const c = this.driveConns.get(tenantId + '|' + userId);
+    return c ? structuredClone(c) : null;
+  }
+  async deleteDriveConnection(tenantId: string, userId: string) {
+    this.driveConns.delete(tenantId + '|' + userId);
+  }
+  async deleteBinding(userId: string) {
+    this.bindings.delete(userId);
   }
   async deleteTask(tenantId: string, id: string) {
     if (this.tasks.get(id)?.tenantId === tenantId) this.tasks.delete(id);
